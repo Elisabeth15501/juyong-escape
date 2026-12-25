@@ -1,7 +1,11 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.4.0）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.4.1）
  * ------------------------------------------------------------
+ * v1.4.1：功名簿第二辑——新增 9 项成就（总数 5→14），不动任何物理/刷怪/碰撞/清关参数：
+ *     闪身步、惹不起躲不起、大力出奇迹、牛顿棺材板、梅开二度、帽子戏法、大四喜、亲斩一人、无纵出者；
+ *     单局计数器挂 achRun（resetRun 清零，localStorage 结构不变），判定抽为可单测纯函数，
+ *     全部变量显式 let/const 声明（吸取 wip4.1 裸变量 ReferenceError 炸断 rAF 教训）
  * v1.4.0-wip3.7：万里榜+关注作者（XHS 容器端能力）——结算页万里榜入口+榜单页
  *     （总/月/周/日 tab 默认周、Top100、三态名次条、2002 退避/1005 联动降级、
  *     头像色块兜底）；关注作者（菜单页脚/结算药丸/终章落款，20s 节流、
@@ -504,7 +508,17 @@ const ACH = {
   feiren:  { name: '中国人能飞', short: '越过飞行奏折', desc: '在关卡或无限模式跳过一枚正在飞行的奏折（幕 5 掉落的不算）' },
   xuanfu:  { name: '夜趋宣府', short: '奔袭二百三十里', desc: '在无限模式奔袭 230 明里，直抵宣府——朱厚照出关后的第一个驻跸之地' },
   yanghe:  { name: '阳和督师', short: '奔袭四百七十里', desc: '在无限模式奔袭 470 明里，直抵阳和——应州之战的前线大营' },
-  yingzhou: { name: '驰赴应州', short: '奔袭五百九十里', desc: '在无限模式奔袭约 590 明里，直抵应州之战战场' }
+  yingzhou: { name: '驰赴应州', short: '奔袭五百九十里', desc: '在无限模式奔袭约 590 明里，直抵应州之战战场' },
+  /* v1.4.1 功名簿第二辑（9 项）：全部沿用 name/short/desc 三字段与本地存档结构，不加隐藏/稀有度字段 */
+  shanshen:  { name: '闪身步', short: '临门身法', desc: '在侍卫即将贴身时起跳，不借变身或护驾干净越过侍卫' },
+  duobuqi:   { name: '惹不起躲不起', short: '绕开御史', desc: '跳过巡逻的张钦且不触发追击，不借变身或护驾' },
+  dali:      { name: '大力出奇迹', short: '硬撞千斤闸', desc: '变身朱寿期间迎面撞碎一扇千斤闸' },
+  niudun:    { name: '牛顿棺材板', short: '踩空硬拔', desc: '走下高台踩空后，在90毫秒内起跳并活着落地' },
+  meikai:    { name: '梅开二度', short: '两连撞晕', desc: '同一局内两次引追兵张钦撞障碍退场' },
+  maozi:     { name: '帽子戏法', short: '三连撞晕', desc: '同一局内三次引追兵张钦撞障碍退场' },
+  dasi:      { name: '大四喜', short: '四连撞晕', desc: '同一局内四次引追兵张钦撞障碍退场' },
+  qinzhan:   { name: '亲斩一人', short: '应州一级', desc: '变身朱寿后亲手撞碎首个非张钦障碍' },
+  wuzongchu: { name: '无纵出者', short: '关门内应', desc: '第七幕带护驾未消耗的谷大用通关' }
 };
 const ACH_KEY = 'ming_escape_ach';
 let achUnlocked = {};
@@ -552,6 +566,63 @@ function feirenCheck(o, playerY) {
   const overl = PLAYER_X + PLAYER_W > o.x && PLAYER_X < o.x + d.w;
   if (overl && playerY + PLAYER_H <= bandTop) { o.airCrossed = true; return 'crossed'; }
   return null;
+}
+
+/* v1.4.1 功名簿第二辑：单局计数/标记（对象引用每次 resetRun 整体换新，跨局不残留；不进 localStorage） */
+function newAchRunState() {
+  return { zqCrash: 0, transformSmash: 0, coyoteJump: false };
+}
+let achRun = newAchRunState();
+
+/* 「闪身步」起跳窗口（可测纯函数）：视觉间距 gap = o.x - (PLAYER_X + PLAYER_W)，
+   玩家碰撞盒右缘为 PLAYER_X + 25（比视觉右缘 100 内缩 3px），碰撞接触余程为 gap + 6。
+   接触前 0.06–0.16s 起跳；已按 60fps 与 dt=0.033 两档、速度 212.5–520、点按至满按各时长模拟验证可过。 */
+function shanshenWindowOk(gap, spd) {
+  if (!(gap >= 0 && spd > 0)) return false;
+  const ct = (gap + 6) / spd;
+  return ct >= 0.06 && ct <= 0.16;
+}
+
+/* 「闪身步 / 惹不起躲不起」越障跟踪（可测纯状态迁移，仿 feirenCheck 挂在障碍移动循环内）：
+   返回待解锁成就 ID（'shanshen' / 'duobuqi'）或 null。
+   - 过身（o.x + d.w < PLAYER_X）时障碍右缘已不可能再碰玩家碰撞盒（左缘 PLAYER_X+3），不会「撞死还算跳过」；
+   - 全程要求不借变身（transformT 或中途拾印置 >0 立即作废）、不靠护驾撞死（o.dead 作废）；
+   - 重叠期须离地且非站台白捡（踩高台从侍卫头顶经过不算身法）；惹不起躲不起全程不得进追击/甩尾。 */
+function achJumpCheck(o, pl, transT) {
+  if (!o || (!o.achShan && !o.achSkip)) return null;
+  const tag = o.achShan ? 'shanshen' : 'duobuqi';
+  const d = OBST_DEF[o.type];
+  if (o.dead || transT > 0) { o.achShan = false; o.achSkip = false; return null; }
+  if (tag === 'duobuqi' && (o.chasing || o.shaken)) { o.achSkip = false; return null; }
+  if (pl) {
+    const overl = PLAYER_X + PLAYER_W > o.x && PLAYER_X < o.x + d.w;
+    if (overl) {
+      if (pl.onGround || pl.support) o.achClean = false;
+      else o.achAir = true;
+    }
+  }
+  if (o.x + d.w < PLAYER_X) {
+    const ok = !!(o.achAir && o.achClean);
+    o.achShan = false; o.achSkip = false; o.achAir = false; o.achClean = false;
+    return ok ? tag : null;
+  }
+  return null;
+}
+
+/* 「梅开二度 / 帽子戏法 / 大四喜」同局 2→3→4 引怪撞晕链（可测纯函数）：按阈值升序返回，
+   由 unlockAch 幂等过滤已解锁项；正常逐次 +1 每次只新跨一级，不会同帧覆盖横幅 */
+function zqCrashChainIds(n) {
+  const ids = [];
+  if (n >= 2) ids.push('meikai');
+  if (n >= 3) ids.push('maozi');
+  if (n >= 4) ids.push('dasi');
+  return ids;
+}
+
+/* 「无纵出者」（可测纯函数）：第七幕（levelIndex=6）通关时谷大用仍在跟随护驾。
+   关卡模式 companionUsed 保证每幕只登场一次，following 为 true 即护驾从未被消耗。 */
+function wuzongchuQualified(lvIdx, comp) {
+  return lvIdx === 6 && !!(comp && comp.following);
 }
 
 /* ---------- 杨廷和 · 幕5 讲席段（v1.4.0-wip2 弹幕实装）----------
@@ -739,6 +810,7 @@ function resetRun() {
   qjCool = 0;
   yang = null;
   projectiles = [];
+  achRun = newAchRunState();             // v1.4.1 功名簿扩充：单局计数与土狼跳标记清零
   paused = false;
 }
 
@@ -1026,6 +1098,8 @@ function nextLevel() {
 function jump() {
   if (state !== 'play' || paused || outro) return;
   if (player.onGround || player.coyote > 0) {
+    const fromGround = player.onGround && !player.support;   // v1.4.1 闪身步/惹不起躲不起限地面起跳（不含站台起跳）
+    const usedCoyote = (!player.onGround && player.coyote > 0); // v1.4.1 牛顿棺材板：须在清零 coyote 前捕获
     player.onGround = false;
     player.support = null;           // v1.3.0 离开支撑面（地面或台面）
     player.coyote = 0;               // wip2.6 起跳即耗尽土狼窗口（防连跳二段跳）
@@ -1033,6 +1107,20 @@ function jump() {
     player.vy = JUMP_V;
     player.takeoffT = 0.07;          // wip16 起跳蹬伸窗口（约4帧，快速衰减，只此一段形变）
     player.cut = false;
+    if (usedCoyote) achRun.coyoteJump = true;
+    if (fromGround && transformT <= 0) {
+      let bestShan = null;
+      for (let si = 0; si < obstacles.length; si++) {
+        const so = obstacles[si];
+        if (so.dead) continue;
+        if (so.type === 'shiwei' && shanshenWindowOk(so.x - (PLAYER_X + PLAYER_W), speed)) {
+          if (!bestShan || so.x < bestShan.x) bestShan = so;
+        } else if (so.type === 'zhangqin' && !so.chasing && !so.shaken) {
+          so.achSkip = true; so.achAir = false; so.achClean = true;   // 全场张钦唯一，标记当前巡逻张钦
+        }
+      }
+      if (bestShan) { bestShan.achShan = true; bestShan.achAir = false; bestShan.achClean = true; }
+    }
     AudioSys.jump();
     dust(PLAYER_X + PLAYER_W / 2, G, 4);
   } else {
@@ -1401,6 +1489,7 @@ function updatePlay(dt) {
       player.support = null;
       player.landT = 0.10;                               // 落地压扁回弹（wip13：减半减短）
       dust(PLAYER_X + PLAYER_W / 2, G, 5);
+      if (achRun.coyoteJump) { achRun.coyoteJump = false; unlockAch('niudun'); }
     } else {
       /* v1.3.0 高台单向碰撞：位置比较法（判定逻辑在 platLandCheck，可测纯函数） */
       const hitP = platLandCheck(prevFoot);
@@ -1411,6 +1500,7 @@ function updatePlay(dt) {
         player.support = hitP;
         player.landT = 0.10;
         dust(PLAYER_X + PLAYER_W / 2, G + hitP.rel, 5);
+        if (achRun.coyoteJump) { achRun.coyoteJump = false; unlockAch('niudun'); }
       }
     }
   } else if (player.support) {
@@ -1514,6 +1604,9 @@ function updatePlay(dt) {
     if (o.type === 'qianjin') qjAdvance(o, dt);   // v1.2.0 千斤闸四拍相位机（含前摇/落闸音效与落闸扬尘）
     /* v1.4.0 成就埋点「中国人能飞」：从飞行奏折头顶掠过（幕 5 掉落型不计） */
     if (feirenCheck(o, player.y) === 'pass') unlockAch('feiren');
+    /* v1.4.1 功名簿扩充：闪身步 / 惹不起躲不起（在过滤与碰撞循环前判过身，撞死/被挡/变身自动作废） */
+    const ajr = achJumpCheck(o, player, transformT);
+    if (ajr) unlockAch(ajr);
     /* v1.0.0 幕 5 掉落型奏折：加速下坠，落地成路障（扬尘提示） */
     if (o.fall && !o.landed) {
       o.vy += 1400 * dt;
@@ -1570,6 +1663,9 @@ function updatePlay(dt) {
       const boy = obstY(b);
       if (rectsOverlap(abox, { x: b.x + 2, y: boy + 2, w: bd.w - 4, h: bd.h - 4 })) {
         a.dead = true;
+        achRun.zqCrash++;                 // v1.4.1 引怪撞晕链：只认追击态互撞退场（变身撞/护驾拦/甩尾均不到此）
+        const zqIds = zqCrashChainIds(achRun.zqCrash);
+        for (let zi = 0; zi < zqIds.length; zi++) unlockAch(zqIds[zi]);
         burst(a.x + ad.w / 2, G - ad.h / 2, 14, '#e0705a');
         AudioSys.smash();
         shakeT = 0.18;
@@ -1641,6 +1737,13 @@ function updatePlay(dt) {
         burst(o.x + d.w / 2, oy + d.h / 2, 12, '#ffd76a');
         AudioSys.smash();
         shakeT = 0.12;
+        /* v1.4.1 功名簿扩充：亲斩一人（不含张钦）在前、大力出奇迹在后——
+           若变身首撞即千斤闸同帧双解锁，单槽横幅留给较稀罕的「大力出奇迹」，两条均入库 */
+        if (o.type !== 'zhangqin') {
+          achRun.transformSmash++;
+          if (achRun.transformSmash >= 1) unlockAch('qinzhan');
+        }
+        if (o.type === 'qianjin') unlockAch('dali');
       } else if (o.type === 'zhangqin' && !o.chasing && companion && companion.following) {
         /* 谷大用护驾：直接拦下巡逻张钦，玩家脱身（护驾消耗） */
         o.dead = true;
@@ -1841,6 +1944,7 @@ function updatePlay(dt) {
      胜利号角 + 障碍粒子退场清场 → 世界继续滚动、玩家继续奔跑 →「第X幕 · 完」横幅 → 结算页 */
   if (mode === 'level' && !lv.gate && dist >= lv.length && !outro) {
     unlockAct(levelIndex + 1);
+    if (wuzongchuQualified(levelIndex, companion)) unlockAch('wuzongchu');   // v1.4.1 第七幕护驾未消耗通关
     AudioSys.victory();
     for (let i = 0; i < obstacles.length; i++) {
       if (obstacles[i].type !== 'zhangqin') burst(obstacles[i].x + 10, G - 20, 3, '#b8a890');
