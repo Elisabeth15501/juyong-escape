@@ -1,7 +1,10 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.4.1）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.4.2）
  * ------------------------------------------------------------
+ * v1.4.2：素材加载清理（零玩法改动）——废弃未使用的 Yangtinghe.png 四帧横排预留加载键、
+ *     SHEET_FRAMES.yang 与 drawYang 死分支（杨廷和固定走 yang_stand / yang_leaving 两张正式立绘）；
+ *     大将军印 yin 不再请求外部 assets/yin.png，固定使用原本代码占位印章绘制（消除启动两处 404）。
  * v1.4.1：功名簿第二辑——新增 9 项成就（总数 5→14），不动任何物理/刷怪/碰撞/清关参数：
  *     闪身步、惹不起躲不起、大力出奇迹、牛顿棺材板、梅开二度、帽子戏法、大四喜、亲斩一人、无纵出者；
  *     单局计数器挂 achRun（resetRun 清零，localStorage 结构不变），判定抽为可单测纯函数，
@@ -53,7 +56,7 @@
  *     之战战场，里数直取《皇明九边考》驿路 + 明里 576m 换算交叉验证）
  *   - 主菜单新增「功名簿 · 成就」展示页 + 游戏内解锁横幅 toast
  *   - 幕 5 讲席段（35% 起）杨廷和占位小人：候讲/开讲/移疾/退场四态参考动作，
- *     不参与碰撞（弹种 wip2 接入）；支持 Yangtinghe.png 四帧横排替换
+ *     不参与碰撞（弹种 wip2 接入）；v1.4.2 起固定使用两张正式单帧立绘（废弃 Yangtinghe.png 四帧横排预留）
  * v1.3.3：台尾坠落带速度自适应——带宽 = 0.76×speed + 150（满跳离台滞空 0.76s，
  *   落点随速度线性外移；顶速 600 → 606px）。旧固定 300px 在高速下盖不住满跳落点
  * v1.3.2：高台共存规则 v2——平台在场期间不生成千斤闸/飞行奏折（规则级互斥，
@@ -92,7 +95,7 @@
  *   Shiwei.png（侍卫，1 帧）
  *   Zhangqin_standing.png（张钦，站立单帧；未被玩家碰撞前用）
  *   Zhangqin.png（张钦，追击奔跑动画，N 帧横排；追玩家时用，帧数见 SHEET_FRAMES.zhangqin）
- *   yin.png（大将军印，1 帧）
+ *   （大将军印 yin 自 v1.4.2 起固定代码占位绘制，不加载外部 yin.png）
  *   zhangqin_crying.png（张钦痛哭，8 帧横排，终局演出用）
  *   Gudayong_standing.png（谷大用站立态，1 帧；未被玩家碰触前）
  *   Gudayong_moving.png（谷大用跟随态，4 帧横排奔跑循环）
@@ -179,7 +182,7 @@ const AudioSys = {
 };
 
 /* ---------- 精灵表加载（缺失自动回退代码占位绘制） ---------- */
-const SHEET_FRAMES = { zhuhouzhao: 4, zhushou: 4, shiwei: 1, zhangqin: 4, zhangqin_standing: 1, yin: 1, cry: 8, gudayong_standing: 1, gudayong_moving: 4, yang: 4, yang_stand: 1, yang_leaving: 1 };
+const SHEET_FRAMES = { zhuhouzhao: 4, zhushou: 4, shiwei: 1, zhangqin: 4, zhangqin_standing: 1, yin: 1, cry: 8, gudayong_standing: 1, gudayong_moving: 4, yang_stand: 1, yang_leaving: 1 };
 const Sprites = {
   map: {},
   total: 0, loaded: 0, ready: false,                 // wip3.6 加载进度：boot 门放行依据
@@ -190,11 +193,9 @@ const Sprites = {
       shiwei: 'Shiwei.png',
       zhangqin: 'Zhangqin.png',
       zhangqin_standing: 'Zhangqin_standing.png',
-      yin: 'assets/yin.png',
       cry: 'Zhangqin_crying.png',
       gudayong_standing: 'Gudayong_standing.png',   // 站立态（未被玩家碰触前）
       gudayong_moving: 'Gudayong_moving.png',       // 跟随态（4 帧奔跑循环）
-      yang: 'Yangtinghe.png',                        // 杨廷和（4 帧横排：候讲/开讲/移疾/退场，v1.4.0）
       yang_stand: 'Yangtinghe_stand.png',            // 杨廷和正式立绘（单帧，wip3.3：态0/1 用）
       yang_leaving: 'Yangtinghe_leaving.png',        // 杨廷和退场立绘（单帧，wip3.4：态2/3 用，拂袖拱背）
       bg_palace: 'scene_palace.png',
@@ -2479,11 +2480,7 @@ function drawObstacles() {
   }
 }
 function drawSealItem(it) {
-  const img = Sprites.map.yin;
-  if (img) {
-    ctx.drawImage(img, 0, 0, img.width, img.height, it.x, it.y, 18, 18);
-    return;
-  }
+  /* v1.4.2 起大将军印固定使用原本代码占位印章绘制，不加载外部 yin.png */
   ctx.fillStyle = '#ffd76a';
   ctx.fillRect(it.x + 2, it.y + 4, 14, 12);
   ctx.fillStyle = '#c04040';
@@ -2645,17 +2642,17 @@ function drawGudayong(x, y, t, c) {
     ctx.fillText('护驾', x + 15, y - 7);
   }
 }
-/* v1.4.0 杨廷和（内阁首辅 · 幕5 讲席）：占位小人 + 四态参考动作。
-   候讲=持笏肃立（st0）/ 开讲=抬手展卷（st1）/ 移疾=拱背按腰（st2）/ 退场=拂袖快步（st3）。
-   优先 Yangtinghe.png 四帧横排（64×64/帧，顺序同上）；缺失则代码占位绘制。
-   不参与碰撞：讲席人物非障碍，玩家从其身前跑过（wip2 起接入批注弹种与讲席交互）。
+/* 杨廷和（内阁首辅 · 幕5 讲席）：v1.4.2 起固定使用两张正式单帧立绘（14×26 源图 → 绘制高 58）。
+   态0/1 = Yangtinghe_stand.png（stand）；态2/3 = Yangtinghe_leaving.png（leaving）；
+   早期预留的 Yangtinghe.png 四帧横排方案已废弃（加载键与绘制分支已移除）。
+   不参与碰撞：讲席人物非障碍，玩家从其身前跑过。
    造型锚点：红袍（首辅服色，比张钦绯袍深两档）· 乌纱帽 + 帽翅 · 白发白须（正德朝 60+ 老臣）· 玉带 */
 function drawYang(x, groundY, t, st, g) {
   const c = g || ctx;                                    // 外部（动作参考页）可传入独立画布上下文
   /* wip3.3/wip3.4/wip3.5：四态全部用正式立绘（单帧 14×26 → 高58）——
      态0 候讲静立（stand，无浮动）；态1 开讲持笏（stand，玩家/谷大用同款颠步抖动 0/1px）；
      态2 移疾拱背（leaving，静帧——拱背已含在素材里）；态3 拂袖快步（leaving，走路颤动 0→2px）。
-     代码绘制路径保留为兜底（素材加载失败时） */
+     代码绘制路径保留为兜底（两张立绘均加载失败时） */
   const stand = Sprites.map.yang_stand;
   if (stand && (st === 0 || st === 1)) {
     const dh = 58;
@@ -2670,15 +2667,6 @@ function drawYang(x, groundY, t, st, g) {
     const dw = leaving.width * dh / leaving.height;
     const bob = st === 3 ? (0.5 + 0.5 * Math.sin(t * 9)) * 2 : 0;   // 快步走颤动频率高于呼吸（t*9）
     c.drawImage(leaving, x + (32 - dw) / 2, groundY - dh - bob, dw, dh);
-    return;
-  }
-  const img = Sprites.map.yang;
-  if (img) {
-    const n = SHEET_FRAMES.yang;
-    const fw = img.width / n;
-    const dh = 58;
-    const dw = fw * dh / img.height;
-    c.drawImage(img, st * fw, 0, fw, img.height, x + (32 - dw) / 2, groundY - dh, dw, dh);
     return;
   }
   const hunch = st === 2 ? 4 : 0;                        // 移疾：拱背，躯干整体下沉

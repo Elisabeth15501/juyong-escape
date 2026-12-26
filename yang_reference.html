@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>杨廷和 · 占位小人动作参考（v1.4.0-wip1）</title>
+<title>杨廷和 · 立绘与四态参考（v1.4.2）</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -50,11 +50,11 @@
 <body>
 <canvas id="game" width="360" height="640"></canvas>
 
-<h1>杨廷和 · 占位小人动作参考</h1>
+<h1>杨廷和 · 立绘与四态参考</h1>
 <div class="sub">
-  juyong_escape v1.4.0-wip1 · 幕 5 讲席段（进度 35%~78%）· 内阁首辅<br>
-  本页由游戏内 <code>drawYang()</code> 实时渲染，与游戏画面完全一致 —— 画正式角色设计时以此为动作基准。<br>
-  精灵规格：Yangtinghe.png 四帧横排，64×64/帧，顺序 = 候讲 → 开讲 → 移疾 → 退场（放入目录即自动替换占位绘制）。
+  juyong_escape v1.4.2 · 幕 5 讲席段（进度 35% 起入画）· 内阁首辅<br>
+  本页由游戏内 <code>drawYang()</code> 实时渲染，与游戏画面完全一致 —— 四态动作与立绘基准。<br>
+  精灵规格（现行正式立绘）：态 0/1 使用 <code>Yangtinghe_stand.png</code>，态 2/3 使用 <code>Yangtinghe_leaving.png</code>（均为 14×26 单帧源图，绘制高 58px；早期四帧横排 Yangtinghe.png 方案已废弃）。下方卡片文字为早期动作设定稿，当前画面以两张正式立绘为准。
 </div>
 
 <div class="grid">
@@ -104,7 +104,7 @@
   <b>设定锚点（画正式稿时保持）：</b>① 不参与碰撞 —— 讲席人物画在障碍层之下，玩家从其身前跑过；② 登场不动、不致死，批注弹种由 wip2 接入；③ 身高约 58 逻辑像素（64×64 帧内顶部留 6px 余量给帽翅）；④ 唯一睁眼态是「开讲」，其余闭目 —— 这是三问对答段落玩家辨别他状态的辅助信号。
 </div>
 
-<script src="./game.js?v=1.4.1"></script>
+<script src="./game.js?v=1.4.2"></script>
 <script>
 (function () {
   var states = [

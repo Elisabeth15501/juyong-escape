@@ -63,6 +63,7 @@ function loadGame(storage) {
     addEventListener: function (type, fn) { (listeners['canvas:' + type] = listeners['canvas:' + type] || []).push(fn); },
     getBoundingClientRect: function () { return { left: 0, top: 0, width: canvas.style.width ? parseFloat(canvas.style.width) : 960, height: canvas.style.height ? parseFloat(canvas.style.height) : 540 }; }
   };
+  const imageSrcs = [];
   const sandbox = {
     console: console,
     Math: Math,
@@ -75,7 +76,8 @@ function loadGame(storage) {
       const self = this;
       this.width = 64; this.height = 64;
       Object.defineProperty(this, 'src', {
-        set: function () { if (self.onload) setTimeout(function () { self.onload(); }, 0); }
+        set: function (v) { self._src = v; imageSrcs.push(String(v)); if (self.onload) setTimeout(function () { self.onload(); }, 0); },
+        get: function () { return self._src; }
       });
     },
     navigator: { userAgent: 'node-test' },
@@ -88,6 +90,7 @@ function loadGame(storage) {
       body: { style: {} }
     }
   };
+  sandbox.__imageSrcs = imageSrcs;
   sandbox.window = sandbox;
   sandbox.innerWidth = 960;
   sandbox.innerHeight = 540;
@@ -103,6 +106,7 @@ function loadGame(storage) {
   unlockAch, feirenCheck, xuanfuReached, yangheReached, yingzhouReached,
   shanshenWindowOk, achJumpCheck, zqCrashChainIds, wuzongchuQualified,
   startLevel, startEndless, resetRun, jump, updatePlay, render, toMenu, pickupSeal, spawnSeal,
+  Sprites: Sprites, drawSealItem: drawSealItem, drawYang: drawYang, imageSrcs: __imageSrcs, ctx2d: ctx,
   getState: function () {
     return { state, mode, levelIndex, achUnlocked, achToast, achRun, player, obstacles, items, platforms,
       companion, transformT, speed, dist, outro, paused, menuPage, yang, projectiles, gate };
@@ -619,6 +623,56 @@ async function asyncTests() {
   assert.strictEqual(u2.feiren, 1);
   console.log('  PASS  C4 localStorage 延迟落盘与新会话恢复（旧 5 项与新 9 项同构共存）');
   passed++;
+
+  // D. v1.4.2 素材加载清理回归（杨廷和两张立绘 + yin 纯代码占位）
+  const gd = loadGame(), Td = gd.T;
+  await new Promise(r => setTimeout(r, 30));   // 等测试桩 Image 异步 onload 写入 Sprites.map
+  test('D1 加载清单：废弃 Yangtinghe.png 与 assets/yin.png 请求，仅加载两张杨廷和正式立绘', () => {
+    assert.strictEqual(Td.imageSrcs.length, 13, '应只加载 13 张图片');
+    assert.strictEqual(Td.Sprites.total, 13);
+    assert.strictEqual(Td.Sprites.loaded, 13);
+    assert.ok(!Td.imageSrcs.includes('Yangtinghe.png'), '不得再请求 Yangtinghe.png');
+    assert.ok(!Td.imageSrcs.some(s => s.includes('yin.png')), '不得再请求 yin.png');
+    assert.ok(Td.imageSrcs.includes('Yangtinghe_stand.png'));
+    assert.ok(Td.imageSrcs.includes('Yangtinghe_leaving.png'));
+    assert.ok(!('yang' in Td.Sprites.map), 'Sprites.map.yang 不应存在');
+    assert.ok(!('yin' in Td.Sprites.map), 'Sprites.map.yin 不应存在');
+  });
+
+  test('D2 drawYang 四态固定画两张正式立绘，立绘缺失时仍走代码色块兜底不报错', () => {
+    assert.ok(Td.Sprites.map.yang_stand && Td.Sprites.map.yang_leaving, '两张立绘应在 map 中');
+    for (const st of [0, 1, 2, 3]) {
+      const calls = [];
+      const stubG = {
+        drawImage: function (img) { calls.push(img); },
+        fillRect: function () {},
+        fillStyle: ''
+      };
+      Td.drawYang(100, 224, 1.2, st, stubG);
+      assert.strictEqual(calls.length, 1, 'st' + st + ' 应调用一次 drawImage');
+      const expectImg = (st === 0 || st === 1) ? Td.Sprites.map.yang_stand : Td.Sprites.map.yang_leaving;
+      assert.strictEqual(calls[0], expectImg, 'st' + st + ' 立绘来源不符');
+    }
+    // 兜底：两张立绘均缺失时走代码色块小人，不抛错、不调 drawImage
+    const keepStand = Td.Sprites.map.yang_stand, keepLeave = Td.Sprites.map.yang_leaving;
+    Td.Sprites.map.yang_stand = null; Td.Sprites.map.yang_leaving = null;
+    for (const st of [0, 1, 2, 3]) {
+      let rects = 0, imgs = 0;
+      const stubG = { drawImage: function () { imgs++; }, fillRect: function () { rects++; }, fillStyle: '' };
+      Td.drawYang(100, 224, 1.2, st, stubG);
+      assert.ok(rects > 5 && imgs === 0, 'st' + st + ' 立绘全缺时应走代码兜底小人');
+    }
+    Td.Sprites.map.yang_stand = keepStand; Td.Sprites.map.yang_leaving = keepLeave;
+  });
+
+  test('D3 大将军印 drawSealItem 固定代码绘制：不调用 drawImage，只画占位印章色块', () => {
+    let imgs = 0, rects = 0;
+    Td.ctx2d.drawImage = function () { imgs++; };
+    Td.ctx2d.fillRect = function () { rects++; };
+    Td.drawSealItem({ x: 50, y: 100 });
+    assert.strictEqual(imgs, 0, 'drawSealItem 不应再 drawImage 外部图');
+    assert.ok(rects >= 4, 'drawSealItem 应绘制印章色块');
+  });
 
   const total = passed + failures.length;
   console.log('\n结果：' + passed + '/' + total + ' 通过');

@@ -70,14 +70,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
       const page = await ctx.newPage();
       const errors = [];
       const badUrls = [];
-      page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+      page.on('pageerror', e => { errors.push('pageerror: ' + e.message); console.error('  [PAGEERROR]', prof.name, e.message, e.stack ? e.stack.split('\n').slice(0, 5).join(' | ') : ''); });
       page.on('response', r => { if (r.status() >= 400) badUrls.push(r.status() + ' ' + r.url()); });
-      page.on('console', m => { if (m.type() === 'error' && m.location() && m.location().url) badUrls.push(m.location().url); });
-      page.on('console', m => { if (m.type() === 'error' && !(m.location() && m.location().url && m.location().url.endsWith('.png'))) errors.push('console.error: ' + m.text()); });
+      page.on('requestfailed', r => badUrls.push('REQFAIL ' + r.url()));
+      page.on('console', m => { if (m.type() === 'error') errors.push('console.error: ' + m.text() + ' (' + (m.location() && m.location().url) + ')'); });
 
       await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'load' });
       await page.waitForFunction(() => typeof state !== 'undefined' && state === 'menu', null, { timeout: 12000 });
-      await page.waitForTimeout(250);   // 等菜单首帧 render() 把 uiButtons 填充好再模拟点击
+      await page.waitForFunction(() => typeof uiButtons !== 'undefined' && uiButtons.some(x => x.w === 180 && x.h === 24), null, { timeout: 8000 });   // 等菜单首帧 render() 把功名簿按钮画进 uiButtons
 
       const info = await page.evaluate(() => ({
         scripts: Array.from(document.scripts).map(s => s.src),
@@ -86,7 +86,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
         portrait: portrait, VW, VH
       }));
       assert.strictEqual(info.achCount, 14, '浏览器内 ACH 应为 14 项');
-      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.4.1')), '应加载 ?v=1.4.1 的 game.js');
+      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.4.2')), '应加载 ?v=1.4.2 的 game.js');
 
       // 真实点击主菜单「功名簿 · 成就」按钮
       const btn = await page.evaluate(() => {
@@ -124,14 +124,32 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
       await page.waitForTimeout(1200);
       const playState = await page.evaluate(() => ({ state, playerY: player.y, onGround: player.onGround }));
       assert.ok(playState.state === 'play' || playState.state === 'gameover', '开局流程正常进入 play/gameover');
-      // 404 PNG 只允许是 v1.4.0 既有缺失兜底项（Yangtinghe.png / assets/yin.png，走 onerror 占位绘制）
-      const unexpected404 = badUrls.filter(u => !u.endsWith('/Yangtinghe.png') && !u.endsWith('/assets/yin.png'));
-      assert.deepStrictEqual(unexpected404, [], '不允许出现非既有兜底项的资源 404');
+      // v1.4.2 起素材清单全部为仓库实有文件（杨廷和只用两张立绘、yin 纯代码占位）：严格零 404
+      assert.deepStrictEqual(badUrls, [], '不允许出现任何资源 404 或请求失败');
       assert.strictEqual(errors.length, 0, '运行期零 JS/控制台报错，实际报错: ' + errors.join(' | '));
 
-      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.4.1 加载, 零控制台/运行时错误)');
+      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.4.2 加载, 严格零404/零控制台错误)');
       await ctx.close();
     }
+
+    // 参考页 yang_reference.html 同样引入 game.js：验证零 404、立绘正常绘制
+    const rctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const rp = await rctx.newPage();
+    const rbad = [], rerr = [];
+    rp.on('response', r => { if (r.status() >= 400) rbad.push(r.status() + ' ' + r.url()); });
+    rp.on('pageerror', e => rerr.push(e.message));
+    rp.on('console', m => { if (m.type() === 'error') rerr.push(m.text()); });
+    await rp.goto('http://127.0.0.1:' + port + '/yang_reference.html', { waitUntil: 'networkidle' });
+    await rp.waitForTimeout(500);
+    const rinfo = await rp.evaluate(() => ({ loaded: Sprites.loaded, total: Sprites.total, stand: !!Sprites.map.yang_stand, leaving: !!Sprites.map.yang_leaving, hasOldYang: 'yang' in Sprites.map }));
+    assert.deepStrictEqual(rbad, [], '参考页不允许 404');
+    assert.deepStrictEqual(rerr, [], '参考页不允许报错');
+    assert.strictEqual(rinfo.total, 13, '参考页 Sprites.total 应为 13');
+    assert.strictEqual(rinfo.loaded, 13);
+    assert.ok(rinfo.stand && rinfo.leaving && !rinfo.hasOldYang);
+    await rp.screenshot({ path: path.join(shotDir, 'yang_reference_v142.png'), fullPage: true });
+    results.push('yang_reference.html: OK (零404/零报错, 13/13立绘加载, 无旧 yang 键)');
+    await rctx.close();
   } finally {
     await browser.close();
     server.close();

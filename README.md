@@ -3,7 +3,7 @@
 > 8-bit 像素风横版跑酷。正德十二年，武宗朱厚照微服出京，要抢在巡关御史张钦眼皮底下闯出居庸关；
 > 拾取「大将军印」化身朱寿，撞碎关门、直奔应州。张钦追之不及，痛哭失声。
 >
-> **当前版本 v1.4.1**（2026-12-25）｜ 更新详情见 [RELEASE_NOTES.md](./RELEASE_NOTES.md)
+> **当前版本 v1.4.2**（2026-12-26）｜ 更新详情见 [RELEASE_NOTES.md](./RELEASE_NOTES.md)
 > ｜ 八幕关卡规划见 [dev_plan.md](./dev_plan.md)
 > ｜ **已上线小红书小工具**（链接见文末）
 
@@ -66,10 +66,10 @@
 ### 项目结构
 
 ```
-index.html              # 入口：内联 CSS + <script src="./game.js?v=1.4.1">
+index.html              # 入口：内联 CSS + <script src="./game.js?v=1.4.2">
 game.js                 # 全部逻辑：双模式引擎、LEVELS 关卡数据、音效合成、渲染
 dev_plan.md             # 八幕关卡规划（剧情 + 参数 + 排期）
-RELEASE_NOTES.md        # 各版本发布说明（当前 v1.4.1）
+RELEASE_NOTES.md        # 各版本发布说明（当前 v1.4.2）
 Zhuhouzhao.png          # 朱厚照（4 帧）        Zhushou.png        # 朱寿（4 帧）
 Shiwei.png              # 侍卫（1 帧）          Zhangqin.png       # 张钦追击（4 帧）
 Zhangqin_standing.png   # 张钦站立（1 帧）      Zhangqin_crying.png # 张钦痛哭（8 帧）
@@ -109,7 +109,9 @@ python3 -m http.server 8000
 
 [MIT + NO CLAUDE (MITNC-1.0)](./LICENSE)
 
-## 测试与成就（v1.4.1）
+## 测试与成就（v1.4.2）
+
+v1.4.2 修复了素材加载中的两处固定 404（`Yangtinghe.png` 废弃预留、`assets/yin.png` 不存在路径）：杨廷和固定使用 `Yangtinghe_stand.png` 与 `Yangtinghe_leaving.png` 正式立绘，大将军印固定用代码占位印章绘制；画面表现不变。
 
 功名簿现有 **14 项成就**（v1.4.0 五项 + v1.4.1 新增九项：闪身步、惹不起躲不起、大力出奇迹、牛顿棺材板、梅开二度、帽子戏法、大四喜、亲斩一人、无纵出者），解锁状态存于本地 `ming_escape_ach`，不锁游戏内容，清档后可重新达成。详细判定口径见 GitHub Wiki「游戏玩法」与 [RELEASE_NOTES.md](./RELEASE_NOTES.md)。
 

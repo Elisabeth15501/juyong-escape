@@ -1,6 +1,16 @@
-# ming_escape v1.4.1 《朱厚照出居庸关》
+# ming_escape v1.4.2 《朱厚照出居庸关》
 
-> 2026-12-25 ｜ v1.4.1 正式版：功名簿第二辑——新增 9 项成就（5 → 14 项），玩法数值零改动。
+> 2026-12-26 ｜ v1.4.2 正式版：素材加载清理——废弃 `Yangtinghe.png` 死引用，大将军印固定代码占位绘制，消除启动 404。
+
+## v1.4.2 正式版：素材加载清理（2026-12-26）
+
+零玩法数值改动（不改跳跃物理、刷怪、碰撞、护驾、清关与 14 项成就判定）。只清理素材加载与杨廷和绘制兜底：
+
+- **杨廷和 Sprite 口径固定**：早期预留的四帧横排 `Yangtinghe.png` 从未入库，且 `v1.4.0-wip3.3/3.4` 起四态已全部改用 `Yangtinghe_stand.png`（态 0/1）与 `Yangtinghe_leaving.png`（态 2/3）两张单帧正式立绘（14×26 源图、绘制高 58px）。本版移除 `Sprites.load` 中的 `yang: 'Yangtinghe.png'` 加载键、`SHEET_FRAMES.yang` 以及 `drawYang()` 中永不命中的 `Sprites.map.yang` 死分支，同步清理头注释与 `yang_reference.html` 过时文案。
+  - 两张立绘绘制代码一字未动；`drawYang()` 末尾的代码色块小人继续保留，仅作两张立绘都加载失败时的最终兜底。
+- **大将军印 `yin` 固定使用原本代码占位绘制**：移除 `yin: 'assets/yin.png'` 外部图片请求（仓库无此文件/目录），`drawSealItem()` 直接使用原本的代码色块印章绘制（画面与之前兜底效果完全一致）。
+- **效果**：修复前每次启动游戏（或打开 `yang_reference.html`）固定产生 `Yangtinghe.png` 与 `assets/yin.png` 两个 404（`Sprites.total=15`，其中 2 张靠 `onerror` 放行）；修复后 `Sprites.total=13`，13/13 全部 `onload` 成功，浏览器实测**零 404、零控制台错误**。
+- **测试加固**：`tests/achievements.test.js` 新增 D1–D3 三项断言（加载清单不含废弃路径、四态绘制来源与兜底、`drawSealItem` 不调用 `drawImage`）；`tests/browser_smoke.js` 将原先“允许两个既有 404”放宽断言升级为**严格零 404、零请求失败**。
 
 ## v1.4.1 正式版：功名簿第二辑（2026-12-25）
 
