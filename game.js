@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.3）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.4）
  * ------------------------------------------------------------
  * v1.5.3：小工具规范合规修复（minitool-zip-builder 1.11.1 / 小工具在线文档；零玩法数值改动）
  *   · 存储层改写：容器内业务读写统一走容器 Storage（xhs.miniTool.setStorage/getStorage，客户端 ≥9.46.0）；
@@ -1075,7 +1075,6 @@ const XHS = {
   hasRetention: false,   // v1.5.0 关闭赞赏挽留（setCloseRetentionEnabled）
   hasPostNote: false,    // v1.5.0 带图发笔记（postNote）
   hasShare: false,       // v1.5.0 小工具分享面板（share）
-  hasSaveAlbum: false,   // v1.5.0 存相册（saveImageToPhotosAlbum）
   hasTempFile: false,    // v1.5.0 base64 转临时文件（writeTempFile）
   bv: 0,                 // 客户端版本判断值（末 3 位为编译序号，已在比较前 /1000 抹平）
   mt: function () { return (window.xhs && window.xhs.miniTool) ? window.xhs.miniTool : null; }
@@ -1092,7 +1091,7 @@ const XHS = {
 function xhsApplyCapabilities() {
   const m = XHS.mt();
   XHS.hasRank = XHS.hasReward = XHS.hasRetention = XHS.hasPostNote = false;
-  XHS.hasShare = XHS.hasSaveAlbum = XHS.hasTempFile = false;
+  XHS.hasShare = XHS.hasTempFile = false;
   if (!m) { XHS.bv = 0; return; }
   const bv = XHS.bv;
   function ver(min) { return (bv === 0) ? true : (bv >= min); }
@@ -1101,7 +1100,6 @@ function xhsApplyCapabilities() {
   XHS.hasRetention = XHS.hasReward && ver(9533) && typeof m.setCloseRetentionEnabled === 'function';
   XHS.hasPostNote = ver(9420) && typeof m.postNote === 'function';
   XHS.hasShare = ver(9530) && typeof m.share === 'function';
-  XHS.hasSaveAlbum = ver(9420) && typeof m.saveImageToPhotosAlbum === 'function';
   XHS.hasTempFile = typeof m.writeTempFile === 'function';
 }
 function xhsDetect() {
@@ -1524,7 +1522,7 @@ function canShareScores() {
   return !/(^|\.)github\.io$/i.test(host) && !!XHS.mt() && (XHS.hasPostNote || XHS.hasShare);
 }
 function shareChannels() {
-  return { postNote: XHS.hasPostNote, share: XHS.hasShare, saveAlbum: XHS.hasSaveAlbum, tempFile: XHS.hasTempFile };
+  return { postNote: XHS.hasPostNote, share: XHS.hasShare, tempFile: XHS.hasTempFile };
 }
 function openShare(from) {
   if (!canShareScores()) { miniToast('当前环境暂不支持分享'); return; }
@@ -1581,23 +1579,6 @@ function shareToPanel() {
     if (c === 15503) miniToast('今日分享次数已达上限');
     else if (c === 15502) miniToast('请在游戏内全屏时分享');
     else miniToast('分享暂不可用');
-  });
-}
-/* 分享动作 3：保存到相册（saveImageToPhotosAlbum） */
-function savePosterToAlbum() {
-  if (!canShareScores()) return;
-  if (!XHS.hasSaveAlbum || SHARE.busy) return;
-  const m = XHS.mt();
-  const d = SHARE.data || makeReportData();
-  const poster = makeReportPoster(d);
-  if (!poster) { miniToast('海报生成失败，请稍后再试'); return; }
-  SHARE.busy = true;
-  m.saveImageToPhotosAlbum({ filePath: poster }).then(function () {
-    SHARE.busy = false;
-    miniToast('已保存到相册');
-  }).catch(function () {
-    SHARE.busy = false;
-    miniToast('保存失败，请检查相册权限');
   });
 }
 /* 战报文案兜底（v1.5.3）：容器禁用剪贴板写接口（在线文档 §4.1），
@@ -4044,7 +4025,6 @@ function drawShareSheet(inMenu) {
   const bh = portrait ? 29 : 22, gap = portrait ? 8 : 4;
   if (ch.postNote) { button(bx, y, bw, bh, '发小红书笔记（带战报图）', shareToNote, true); y += bh + gap; }
   if (ch.share) { button(bx, y, bw, bh, '分享给好友（站内面板）', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
-  if (ch.saveAlbum) { button(bx, y, bw, bh, '保存战报图到相册', savePosterToAlbum, false); y += bh + gap; }
   button(bx, y, bw, bh, '战报文案（长按复制）', copyReportText, false); y += bh + gap + 4;
   if (inMenu) button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { achTab = 'report'; }, false);
   else button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', closeShare, false);

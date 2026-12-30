@@ -100,7 +100,7 @@ function loadGame(opts) {
 ;globalThis.__T = {
   XHS, MONETIZE, GIFT, SHARE, ACH, ACH_KEY, GIFT_KEY, GIFT_REVIVE_PER_DAY, GIFT_REVIVE_MAX, GIFT_GUARD_MAX,
   xhsDetect, makeReportData, reportTitle, reportBody, makeReportPoster, reportText,
-  shareChannels, openShare, closeShare, shareToNote, shareToPanel, savePosterToAlbum, copyReportText,
+  shareChannels, openShare, closeShare, shareToNote, shareToPanel, copyReportText,
   onRewardTap, grantRewardGift, canUseRevive, armReviveOnDeath, useRevive, canUseGuardCharm, consumeGuardCharm,
   drawShareSheet, drawReportTab, render, toMenu, startLevel, startEndless, resetRun, jump, updatePlay, die,
   Sprites, fmtLi,
@@ -209,7 +209,7 @@ test('B1 容器外：全部能力 false（核心玩法不受影响）', function
   assert.strictEqual(T.XHS.hasRetention, false);
   assert.strictEqual(T.XHS.hasPostNote, false);
   assert.strictEqual(T.XHS.hasShare, false);
-  assert.strictEqual(T.XHS.hasSaveAlbum, false);
+  assert.ok(!/saveImageToPhotosAlbum|savePosterToAlbum/.test(require('fs').readFileSync(require('path').join(__dirname, '../game.js'), 'utf8')));
   assert.strictEqual(T.XHS.hasTempFile, false);
 });
 
@@ -218,7 +218,7 @@ test('B2 高版本全方法：全部能力 true', function () {
   T.xhsDetect();
   assert.strictEqual(T.XHS.bv, 9620);
   assert.ok(T.XHS.hasRank && T.XHS.hasReward && T.XHS.hasRetention);
-  assert.ok(T.XHS.hasPostNote && T.XHS.hasShare && T.XHS.hasSaveAlbum && T.XHS.hasTempFile);
+  assert.ok(T.XHS.hasPostNote && T.XHS.hasShare && T.XHS.hasTempFile);
 });
 
 test('B3 版本号末 3 位编译序号抹平：9620004 → 9620；9640004 → 9640 仍满足 9.62', function () {
