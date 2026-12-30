@@ -1,4 +1,21 @@
+# ming_escape v1.5.3 《朱厚照出居庸关》
+
+> 小工具规范合规修复版（minitool-zip-builder 1.11.1 校验）｜ 零玩法数值改动。
+
+## v1.5.3：容器规范合规（存储 / 剪贴板 / 版本读取 / CSS 基线）
+
+不改跳跃物理、刷怪、碰撞、护驾、清关与 14 项成就判定。只做四类修复：
+
+- **存储层改写（容器 Storage）**：`store` 从直接读写 `localStorage` 改为「内存缓存 + 容器落盘」。容器内（`window.xhs` 注入）按在线文档 §3.6 读客户端版本，`≥ 9.46.0` 且 `setStorage / getStorage` 存在时走容器 Storage；写入 `JSON.stringify` 原始字符串并核对 `errMsg === 'setStorage:ok'`，首次写失败提示一次「进度未能保存，本次记录可能不会保留」。版本未知 / 过低 / 方法缺失 / 读取失败一律**只留内存**，绝不回退浏览器存储（§2.4 / §3.7）。容器外网页版沿用 `localStorage`。
+- **旧数据一次性迁移**：容器可用且无迁移标记时，只读旧 `localStorage` 中容器缺失的 key → 逐项写入并读回核对 → 全部成功才写标记 `ming_escape_storage_migrated` 并清理已迁移的旧 key；任一步失败保留旧数据、下次启动重试。容器已有值优先；已迁移后不再碰 `localStorage`。
+- **启动门**：`bootGate()` 要求「素材就绪 **且** 存档读取/迁移结束」才进主菜单（8s 素材兜底同样经 `bootGate`），提示只播一次。
+- **剪贴板替代**：移除浏览器剪贴板写接口，`#copybox` 弹窗展示可选中文本（`readonly` textarea，`user-select: text`），按钮改「战报文案（长按复制）」；不可用降级为 toast 引导长按复制。`legend.js` 新增 `openCopyBox`，弹窗打开时屏蔽游戏按键穿透。
+- **版本读取 §3.6**：`readBuildVersion()` 优先 `launchOptions.miniToolEnv.buildVersion`（`/^[1-9]\d{6,}$/`，`Number.isSafeInteger`），`getLaunchOptions()` 异步兜底，保留 `xhs.buildVersion / getBuildVersion()` 旧字段兼容（`< 1e6` 视为已抹平值 ×1000）；统一 `/1000` 抹平编译序号后比较门槛。
+- **CSS Chrome 61 基线重写（index.html）**：`inset` → `top/right/bottom/left`；Flex `gap` → `> * + * { margin-left }`；`body:has(#legend[open])` → `body.legend-open`；`#090b14b8` → `rgba(...)`；`min()/clamp()` → 基线等价拆写 + `@supports` 增强；`env()` 前先给普通值；Grid 间距改 `grid-gap`；按钮补 `type="button"`。
+- **测试**：`tests/v153.test.js` 27 项（版本解析 / 容器读写与降级 / iOS 空串 / 损坏数据 / 写失败提示 / 迁移成功·失败重试·容器优先 / 剪贴板替代 / 禁用 API 与 ES2017 纪律静态扫描）；`tests/v150.test.js` C7 适配为「容器外网页版」用例；`tests/browser_smoke.js` 版本断言同步 `?v=1.5.3`；`index.html` 两处脚本 `?v=1.5.3`。
+
 # ming_escape v1.5.0 《朱厚照出居庸关》
+
 
 > 2026-12-30 ｜ v1.5.0 正式版：永久免费无广告承诺 + 自愿打赏赠礼 + 晒成绩/我的战报；移除已下线的关注作者逻辑。
 

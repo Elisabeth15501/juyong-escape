@@ -15,9 +15,33 @@
     for(const [idx,title,cl,rows] of groups){if(idx!==tab)continue;const section=element('section','',list);section.className=cl;element('h3',title,section);
       for(const [name,badge,desc,key] of rows){const row=element('article','',section),img=element('img','',row);img.alt='';img.src='legend-icons/'+key+'.png';const body=element('div','',row);element('b',name,body);element('small',badge,body);element('p',desc,body);}}
     list.scrollTop=0;}
-  window.openGameLegend=function(){if(dlg.open)return;select(0);dlg.showModal();document.getElementById('legend-close').focus();};
+  /* v1.5.3：:has(#legend[open]) 需 Chrome 105+，改为打开/关闭时切换 body class（CSS: body.legend-open） */
+  window.openGameLegend=function(){if(!dlg||dlg.open)return;select(0);dlg.showModal();if(document.body&&document.body.classList)document.body.classList.add('legend-open');document.getElementById('legend-close').focus();};
   document.getElementById('legend-close').addEventListener('click',()=>dlg.close());tabs.forEach((b,i)=>b.addEventListener('click',()=>select(i)));
+  dlg.addEventListener('close',()=>{if(document.body&&document.body.classList)document.body.classList.remove('legend-open');});
   let escHeld=false;
   window.addEventListener('keydown',e=>{if(escHeld&&e.key==='Escape'){e.stopImmediatePropagation();e.preventDefault();return;}if(!dlg.open)return;if(e.key==='Escape'){e.preventDefault();escHeld=true;dlg.close();}if(['Escape','p','P','w','W',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown'].includes(e.key)){if(e.key===' '&&document.activeElement.tagName==='BUTTON'&&!e.repeat){e.preventDefault();document.activeElement.click();}e.stopImmediatePropagation();}},true);
   window.addEventListener('keyup',e=>{if(e.key==='Escape')escHeld=false;if(dlg.open)e.stopImmediatePropagation();},true);window.addEventListener('blur',()=>{escHeld=false;});
+  /* v1.5.3 战报文案弹窗：容器禁用浏览器剪贴板写接口，
+     改为展示可选中文本（textarea readonly），由用户长按 / 选中后手动复制 */
+  const cbox=document.getElementById('copybox'), cboxText=document.getElementById('copybox-text');
+  if(cbox&&cboxText){
+    window.openCopyBox=function(text){
+      if(typeof cbox.showModal!=='function')return false;
+      cboxText.value=String(text==null?'':text);
+      if(!cbox.open)cbox.showModal();
+      try{cboxText.focus();}catch(e){}
+      try{cboxText.select();}catch(e){}
+      return true;
+    };
+    document.getElementById('copybox-close').addEventListener('click',()=>cbox.close());
+    cbox.addEventListener('close',()=>{try{cboxText.blur();}catch(e){}});
+    window.addEventListener('keydown',e=>{
+      if(!cbox.open)return;
+      if(e.key==='Escape'){e.preventDefault();cbox.close();e.stopImmediatePropagation();return;}
+      if(e.key===' '&&document.activeElement&&document.activeElement.tagName==='BUTTON'&&!e.repeat){e.preventDefault();document.activeElement.click();}
+      if(['Escape','p','P','w','W',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown'].includes(e.key)){e.stopImmediatePropagation();}
+    },true);
+    window.addEventListener('keyup',e=>{if(cbox.open)e.stopImmediatePropagation();},true);
+  }
 })();

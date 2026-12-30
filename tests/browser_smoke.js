@@ -86,7 +86,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
         portrait: portrait, VW, VH
       }));
       assert.strictEqual(info.achCount, 14, '浏览器内 ACH 应为 14 项');
-      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.5.2')), '应加载 ?v=1.5.2 的 game.js');
+      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.5.3')), '应加载 ?v=1.5.3 的 game.js');
 
       for (const origin of ['menu','pause']) {
         if(origin==='pause') await page.evaluate(()=>{startEndless();togglePause();render();});
@@ -141,7 +141,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
       assert.deepStrictEqual(badUrls, [], '不允许出现任何资源 404 或请求失败');
       assert.strictEqual(errors.length, 0, '运行期零 JS/控制台报错，实际报错: ' + errors.join(' | '));
 
-      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.5.2 加载, 严格零404/零控制台错误)');
+      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.5.3 加载, 严格零404/零控制台错误)');
       await ctx.close();
     }
 

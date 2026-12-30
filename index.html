@@ -5,16 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>朱厚照出居庸关 · 逃</title>
 <style>
+  /* CSS 兼容基线：Android 8.1 / Chrome 61。更晚的 CSS 能力只作 @supports / 媒体查询增强，基线层可独立完成布局 */
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f1118; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
-  #wrap { position: fixed; top: 0; left: 0; width: 100%; height: 100%; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #wrap { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; }
   canvas { display: block; background: #000; }
-  #legend{position:fixed;inset:0;margin:auto;width:min(88vw,850px);height:min(84vh,680px);max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 32px);box-sizing:border-box;border:1px solid #a88b56;padding:clamp(10px,2vw,20px);background:#1d1e2a;color:#ebe6de;font:15px/1.45 system-ui,sans-serif;overscroll-behavior:contain}#legend[open]{display:flex;flex-direction:column}#legend::backdrop{background:#090b14b8}#legend header,#legend nav{display:flex;align-items:center;gap:8px}#legend header{justify-content:space-between;border-bottom:1px solid #504a40;padding-bottom:6px}#legend h2{color:#ffda87;margin:0;font-size:20px}#legend nav{padding:8px 0}#legend button{font:inherit;min-height:44px;border:1px solid #756d70;color:#eee;background:#292937;padding:4px 12px}#legend button[aria-pressed=true]{background:#684020;border-color:#dfb866}#legend main{overflow:auto;min-height:0;flex:1;touch-action:pan-y;overscroll-behavior:contain}#legend h3{font-size:14px;color:#efc47c;margin:9px 0 4px}#legend .friend h3{color:#a7e2cc}#legend .danger h3{color:#ffae99}#legend article{display:flex;align-items:center;gap:10px;padding:8px;background:#282835;border:1px solid #444452;margin:5px 0}#legend img{width:42px;height:48px;object-fit:contain;image-rendering:pixelated}#legend p{margin:2px 0 0;font-size:13px;color:#d1cdd9}#legend small{color:#efc47c;margin-left:6px}@media(orientation:landscape){#legend{height:90vh}#legend main{display:grid;grid-template-columns:1fr 1fr;align-items:start;align-content:start;gap:0 14px}}body:has(#legend[open]){touch-action:auto}
+
+  /* 弹窗共用（#legend 图例 / #copybox 战报文案）：用 top/right/bottom/left 代替 inset（inset 需 Chrome 87+） */
+  #legend, #copybox { position: fixed; top: 0; right: 0; bottom: 0; left: 0; margin: auto; box-sizing: border-box; border: 1px solid #a88b56; padding: 10px; background: #1d1e2a; color: #ebe6de; font: 15px/1.45 system-ui, sans-serif; overscroll-behavior: contain; }
+  #legend[open], #copybox[open] { display: flex; flex-direction: column; }
+  #legend::backdrop, #copybox::backdrop { background: rgba(9, 11, 20, 0.72); }
+  #legend header, #legend nav, #copybox header { display: flex; align-items: center; }
+  #legend header > * + *, #legend nav > * + *, #copybox header > * + * { margin-left: 8px; }   /* Flex 间距基线用子项 margin（Flex gap 需 Chrome 84+） */
+  #legend header, #copybox header { justify-content: space-between; border-bottom: 1px solid #504a40; padding-bottom: 6px; }
+  #legend h2, #copybox h2 { color: #ffda87; margin: 0; font-size: 20px; }
+  #legend nav { padding: 8px 0; }
+  #legend button, #copybox button { font: inherit; min-height: 44px; border: 1px solid #756d70; color: #eee; background: #292937; padding: 4px 12px; }
+  #legend button[aria-pressed=true] { background: #684020; border-color: #dfb866; }
+  #legend main { overflow: auto; min-height: 0; flex: 1; touch-action: pan-y; overscroll-behavior: contain; }
+  #legend h3 { font-size: 14px; color: #efc47c; margin: 9px 0 4px; }
+  #legend .friend h3 { color: #a7e2cc; }
+  #legend .danger h3 { color: #ffae99; }
+  #legend article { display: flex; align-items: center; padding: 8px; background: #282835; border: 1px solid #444452; margin: 5px 0; }
+  #legend article > * + * { margin-left: 10px; }
+  #legend article > div { min-width: 0; }
+  #legend img { width: 42px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+  #legend p { margin: 2px 0 0; font-size: 13px; color: #d1cdd9; }
+  #legend small { color: #efc47c; margin-left: 6px; }
+
+  /* 图例弹窗尺寸：width:min(88vw,850px) / height:min(84vh,680px) 的基线等价拆写（min() 需 Chrome 79+）；
+     安全区先写普通值，再在下一行用 env() 覆盖（env() 需 Chrome 69+，旧内核丢弃整条声明时保留上一行） */
+  #legend { width: 88vw; max-width: 850px; height: 84vh; max-height: calc(100% - 32px); max-height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); }
+  @media (orientation: portrait) and (min-height: 811px) { #legend { max-height: 680px; } }   /* 竖屏高视口封顶，等价 min(84vh,680px) */
+  @supports (padding: clamp(10px, 2vw, 20px)) { #legend { padding: clamp(10px, 2vw, 20px); } }
+
+  /* 战报文案弹窗（v1.5.3）：容器禁用剪贴板写 API，改为展示可选中文本由用户长按 / 选中后手动复制 */
+  #copybox { width: 88vw; max-width: 560px; height: 70vh; max-height: calc(100% - 32px); max-height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 32px); }
+  #copybox h2 { font-size: 17px; }
+  #copybox textarea { display: block; flex: 1; min-height: 0; width: 100%; margin: 8px 0 0; box-sizing: border-box; border: 1px solid #444452; padding: 8px; background: #14161f; color: #ebe6de; font: 14px/1.6 system-ui, sans-serif; -webkit-user-select: text; user-select: text; touch-action: pan-y; resize: none; }
+  #copybox p { margin: 6px 0 0; font-size: 12px; color: #b8b4c8; }
+
+  @media (orientation: landscape) {
+    #legend { height: 90vh; }
+    #legend main { display: grid; grid-template-columns: 1fr 1fr; align-items: start; align-content: start; grid-gap: 0 14px; }   /* Grid 间距用 Chrome 61 可解析的 grid-gap */
+  }
+  body.legend-open { touch-action: auto; }   /* 替代 :has(#legend[open])（:has 需 Chrome 105+），由 legend.js 切换 class */
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="game"></canvas></div>
-<dialog id="legend" aria-labelledby="legend-title"><header><h2 id="legend-title">游戏操作指示</h2><button id="legend-close" autofocus>× 关闭</button></header><nav aria-label="图例分类"><button id="legend-actors">角色图例</button><button id="legend-items">障碍图例</button></nav><main id="legend-list" tabindex="0"></main></dialog>
-<script src="./game.js?v=1.5.2"></script>
-<script src="./legend.js?v=1.5.2"></script>
+<dialog id="legend" aria-labelledby="legend-title"><header><h2 id="legend-title">游戏操作指示</h2><button id="legend-close" type="button" autofocus>× 关闭</button></header><nav aria-label="图例分类"><button id="legend-actors" type="button">角色图例</button><button id="legend-items" type="button">障碍图例</button></nav><main id="legend-list" tabindex="0"></main></dialog>
+<dialog id="copybox" aria-labelledby="copybox-title"><header><h2 id="copybox-title">战报文案</h2><button id="copybox-close" type="button">× 关闭</button></header><textarea id="copybox-text" readonly></textarea><p>长按上方文字选择并复制，再粘贴到笔记或聊天。</p></dialog>
+<script src="./game.js?v=1.5.3"></script>
+<script src="./legend.js?v=1.5.3"></script>
 </body>
 </html>

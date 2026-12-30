@@ -326,10 +326,10 @@ test('C6 再起包耗尽后：armReviveOnDeath 返回 false（回落到正常死
   assert.strictEqual(T.armReviveOnDeath(), false);
 });
 
-test('C7 赠礼持久化：重载沙箱后 rewarded / revives / guard 保留', function () {
+test('C7 赠礼持久化（容器外网页版走浏览器存储）：重载沙箱后 rewarded / revives / guard 保留', function () {
+  /* v1.5.3：容器内改走容器 Storage（tests/v153.test.js 覆盖）；容器外网页版（xhs:null）仍用 localStorage */
   const storage = makeStorage();
-  const { T } = loadGame({ xhs: mockXhs(9620), storage: storage });
-  T.xhsDetect();
+  const { T } = loadGame({ xhs: null, storage: storage });
   T.GIFT.rewarded = true;
   T.grantRewardGift();
   assert.strictEqual(storage.data[T.GIFT_KEY] != null, true, '应写入 GIFT_KEY');

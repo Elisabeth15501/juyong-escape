@@ -1,6 +1,18 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.2）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.3）
+ * ------------------------------------------------------------
+ * v1.5.3：小工具规范合规修复（minitool-zip-builder 1.11.1 / 小工具在线文档；零玩法数值改动）
+ *   · 存储层改写：容器内业务读写统一走容器 Storage（xhs.miniTool.setStorage/getStorage，客户端 ≥9.46.0）；
+ *     旧版遗留的 localStorage 数据一次性读取→校验→写入容器→读回核对→才记迁移完成；
+ *     版本未知 / 过低 / SDK 缺失 / 调用失败只留内存并提示，绝不回退浏览器存储（在线文档 §2.4 / §3.7）。
+ *     容器外（无 window.xhs：GitHub Pages / bilibili 网页版）沿用 localStorage，不受容器规则约束。
+ *   · 移除被禁用的浏览器剪贴板写接口：战报文案改为弹窗展示可选中文本，
+ *     由用户长按 / 选中后手动复制（device-capabilities §2 剪贴板：展示可选中文本）。
+ *   · 客户端版本读取对齐在线文档 §3.6：launchOptions.miniToolEnv.buildVersion 同步优先，
+ *     getLaunchOptions() 异步兜底（保留旧字段兼容），取得有效版本后重算端能力门槛。
+ *   · index.html CSS 按 Chrome 61 基线重写：去掉 inset / min() / clamp() 裸用 / Flex gap / :has() /
+ *     8 位 hex，安全区 env() 先给普通值再覆盖；grid gap→grid-gap；body.legend-open 由 legend.js 切换。
  * ------------------------------------------------------------
  * v1.5.0：变现与分享（不改任何物理/刷怪/碰撞/关卡参数，纯增量）——
  *   · 全渠道永久免费、无广告、无付费墙（红线写进 MONETIZE 常量并由测试守卫）：
@@ -141,11 +153,216 @@ let VH = 270;                  // 逻辑高
 let G = 224;                   // 地面线（竖屏时下移）
 let portrait = false;          // 竖屏标记
 
-/* ---------- 安全存储（沙箱可能禁用 localStorage，需 try/catch） ---------- */
+/* ---------- 存储层（v1.5.3，小工具在线文档 §2.4 / §3.6 / §3.7） ----------
+ * 容器内（window.xhs 注入）：业务本地键值统一走容器 Storage——setStorage / getStorage，客户端 ≥ 9.46.0：
+ *   - 业务只读写内存缓存 store.cache（启动时 hydrateStore 一次灌满）；store.set 写缓存并异步落盘容器；
+ *   - 版本未知 / 版本过低 / SDK 或方法缺失 / 调用失败：只留内存并提示，不回退 localStorage 等浏览器存储；
+ *   - 旧版遗留的 localStorage 数据：容器 Storage 可用时一次性只读 → 写入容器 → 读回核对 →
+ *     全部成功才记迁移完成，随后只清理已确认迁移的本工具 key；任一步失败保留旧数据、下次启动重试，
+ *     容器里已有值的 key 一律以容器为准（旧值不覆盖新数据）。
+ * 容器外（无 window.xhs：GitHub Pages / bilibili 网页版，不是小工具容器）：沿用浏览器 localStorage。 */
+const STORAGE_MIN_CLIENT_VERSION = 9460;                  // 客户端 9.46.0
+const STORE_MIGRATED_KEY = 'ming_escape_storage_migrated'; // 容器 Storage 里的迁移完成标记
+const STORE_KEYS = ['ming_escape_best', 'ming_escape_unlocked', 'ming_escape_hints', 'ming_escape_ach', 'ming_escape_gift', 'ming_escape_a1dies'];
 const store = {
-  get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
-  set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  cache: {},               // key -> 原始字符串（与旧版 localStorage 值同构，业务逻辑不感知存储形态）
+  hydrated: false,         // 启动读取 / 迁移已结束（成功与否都要结束，不能卡死 boot 加载门）
+  mode: 'none',            // 'container'=容器 Storage｜'web'=容器外网页版 localStorage｜'none'=仅内存
+  migrated: false,         // 旧版 localStorage 数据已迁入容器 Storage
+  notice: '',              // 启动后播报一次（版本过低 / 存储不可用 / 读取或迁移失败）
+  saveWarned: false,
+  get: function (k) {
+    return Object.prototype.hasOwnProperty.call(this.cache, k) ? this.cache[k] : null;
+  },
+  set: function (k, v) {
+    if (typeof v !== 'string') v = String(v);
+    this.cache[k] = v;
+    this.persist(k, v);
+  },
+  persist: function (k, v) {
+    if (this.mode === 'container') {
+      const m = XHS.mt();
+      if (!m || typeof m.setStorage !== 'function') { this.warnSaveFailed(); return; }
+      let p;
+      try { p = m.setStorage({ key: k, data: JSON.stringify(v) }); } catch (e) { this.warnSaveFailed(); return; }
+      Promise.resolve(p).then(function (res) {
+        if (!res || res.errMsg !== 'setStorage:ok') store.warnSaveFailed();
+      }, function () { store.warnSaveFailed(); });
+    } else if (this.mode === 'web') {
+      try { window.localStorage.setItem(k, v); } catch (e) {}
+    }
+    /* mode === 'none'：容器内但 Storage 不可用 → 只留内存，绝不写浏览器存储（文档 §2.4 / §3.7） */
+  },
+  warnSaveFailed: function () {
+    if (this.saveWarned) return;
+    this.saveWarned = true;
+    miniToast('进度未能保存，本次记录可能不会保留');
+  }
 };
+
+/* 客户端版本判断（在线文档 §3.6）：buildVersion 末 3 位为编译序号，比较前 /1000 抹平 */
+function readBuildVersion(launchOptions) {
+  const env = launchOptions && launchOptions.miniToolEnv;
+  const value = env && env.buildVersion;
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (!/^[1-9]\d{6,}$/.test(String(value))) return null;
+  const version = Number(value);
+  return Number.isSafeInteger(version) ? version : null;
+}
+function readLegacyBuildVersion(xhs) {
+  /* 旧字段兼容（v1.4.0 起一直读这两处）；文档首选 launchOptions，读不到时才用 */
+  let bv = 0;
+  if (xhs && typeof xhs.buildVersion === 'number') bv = xhs.buildVersion;
+  else if (xhs && typeof xhs.getBuildVersion === 'function') { try { bv = xhs.getBuildVersion(); } catch (e) { bv = 0; } }
+  if (typeof bv !== 'number' || !isFinite(bv) || bv <= 0 || Math.floor(bv) !== bv) return null;
+  if (bv < 1000000) bv = bv * 1000;      // 旧字段可能已是抹平后的判断值（如 9533）→ 补齐为 buildVersion 形态再统一 /1000
+  return bv;
+}
+function getClientVersion(buildVersion) {
+  return (Number.isSafeInteger(buildVersion) && buildVersion > 0) ? Math.floor(buildVersion / 1000) : null;
+}
+function isClientVersionAtLeast(buildVersion, minimumClientVersion) {
+  const cv = getClientVersion(buildVersion);
+  return cv !== null && cv >= minimumClientVersion;
+}
+function applyStoredState() {
+  /* 启动存储就绪后把存档值灌回业务变量（替代此前在声明处同步读存储的做法） */
+  endlessBest = parseInt(store.get('ming_escape_best') || '0', 10) || 0;
+  unlockedActs = parseInt(store.get('ming_escape_unlocked') || '0', 10) || 0;
+  hintsOn = store.get('ming_escape_hints') !== '0';
+  try { achUnlocked = JSON.parse(store.get('ming_escape_ach') || '{}') || {}; } catch (e) { achUnlocked = {}; }
+  applyGiftState();
+}
+function readLegacyStorage(key) {
+  /* 旧版浏览器存储：仅（a）容器外网页版直接使用（b）容器 Storage 可用时迁移一次性只读；其余情况不碰 */
+  try { return window.localStorage.getItem(key); } catch (e) { return null; }
+}
+function storageRead(m, key) {
+  let p;
+  try { p = m.getStorage({ key: key }); } catch (e) { return Promise.resolve({ ok: false }); }
+  return Promise.resolve(p).then(function (res) {
+    const data = res && res.data;
+    if (data === null || data === undefined || data === '') return { ok: true, found: false, raw: null };   // iOS：key 不存在时仍成功、data 为 ""
+    let parsed;
+    try { parsed = JSON.parse(data); } catch (e) { return { ok: false }; }                                      // 解析失败不代表无数据：保留现状
+    return { ok: true, found: true, raw: (typeof parsed === 'string') ? parsed : JSON.stringify(parsed) };
+  }, function () { return { ok: false }; });
+}
+function storageWrite(m, key, raw) {
+  /* data 只支持 JSON 字符串（文档 §3.7）：统一 JSON.stringify 原始字符串，读回再解析 */
+  let p;
+  try { p = m.setStorage({ key: key, data: JSON.stringify(raw) }); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(p).then(function (res) {
+    return !!res && res.errMsg === 'setStorage:ok';
+  }, function () { return false; });
+}
+function storageWriteVerified(m, key, raw) {
+  return storageWrite(m, key, raw).then(function (saved) {
+    if (!saved) return false;
+    return storageRead(m, key).then(function (r) { return r.ok && r.found && r.raw === raw; });
+  });
+}
+function migrateLegacyStorage(m, missingKeys) {
+  /* 容器 Storage 可用且尚未迁移：只在 missingKeys（容器里尚无值的 key）里一次性只读旧 localStorage；
+     逐项写入并读回核对，全部成功才写迁移标记并清理已迁移的本工具旧 key；任一步失败 → false，保留旧数据重试 */
+  const legacy = {}, keys = [];
+  for (let i = 0; i < missingKeys.length; i++) {
+    const v = readLegacyStorage(missingKeys[i]);
+    if (v !== null) { legacy[missingKeys[i]] = v; keys.push(missingKeys[i]); }
+  }
+  let chain = Promise.resolve(true);
+  keys.forEach(function (k) {
+    chain = chain.then(function (prevOk) {
+      if (!prevOk) return false;
+      return storageWriteVerified(m, k, legacy[k]).then(function (ok) {
+        if (ok) store.cache[k] = legacy[k];
+        return ok;
+      });
+    });
+  });
+  return chain.then(function (allOk) {
+    if (!allOk) return false;
+    return storageWriteVerified(m, STORE_MIGRATED_KEY, '1').then(function (flagOk) {
+      if (!flagOk) return false;
+      store.migrated = true;
+      for (let i = 0; i < keys.length; i++) { try { window.localStorage.removeItem(keys[i]); } catch (e) {} }
+      return true;
+    });
+  }, function () { return false; });
+}
+function containerHydrate(m) {
+  /* 返回 Promise<boolean>：true = 读取正常（迁移失败单独提示，不影响本次读写容器）；
+     false = 读出失败 → 调用方禁用持久化（不拿默认值覆盖、不改读浏览器存储） */
+  return storageRead(m, STORE_MIGRATED_KEY).then(function (flag) {
+    return Promise.all(STORE_KEYS.map(function (k) { return storageRead(m, k); })).then(function (list) {
+      const missing = [];
+      let readError = false;
+      for (let i = 0; i < STORE_KEYS.length; i++) {
+        const r = list[i];
+        if (r.ok && r.found) store.cache[STORE_KEYS[i]] = r.raw;
+        else if (r.ok) missing.push(STORE_KEYS[i]);
+        else readError = true;
+      }
+      if (readError || !flag.ok) return false;                       // 读失败：不迁移、不标记完成
+      if (flag.found && flag.raw === '1') { store.migrated = true; return true; }   // 已迁移：不再碰旧存储
+      return migrateLegacyStorage(m, missing).then(function (ok) {
+        if (!ok) store.notice = '旧版本进度迁移未完成，下次启动会自动重试';
+        return true;
+      }, function () { store.notice = '旧版本进度迁移未完成，下次启动会自动重试'; return true; });
+    });
+  }, function () { return false; });
+}
+function hydrateStore() {
+  /* 启动存储入口：容器外网页版同步完成；容器内按文档 §3.6 读版本 → 判定 Storage 可用性 → 读取/迁移 */
+  const xhs = window.xhs;
+  function finish() {
+    store.hydrated = true;
+    applyStoredState();
+    bootGate();
+    return store.mode;
+  }
+  if (!xhs) {
+    /* 容器外网页版：不是小工具容器，沿用它自己的浏览器 localStorage */
+    store.mode = 'web';
+    for (let i = 0; i < STORE_KEYS.length; i++) {
+      const v = readLegacyStorage(STORE_KEYS[i]);
+      if (v !== null) store.cache[STORE_KEYS[i]] = v;
+    }
+    return Promise.resolve(finish());
+  }
+  store.mode = 'none';
+  function applyVersion(bv) {
+    if (bv !== null) { XHS.bv = getClientVersion(bv) || 0; xhsApplyCapabilities(); }   // 取到有效版本 → 重算端能力门槛
+    const cv = getClientVersion(bv);
+    if (cv === null) { store.notice = '当前客户端版本未知，进度暂时无法保存'; return finish(); }
+    if (cv < STORAGE_MIN_CLIENT_VERSION) { store.notice = '当前客户端版本过低，进度无法保存，请升级小红书'; return finish(); }
+    const m = XHS.mt();
+    if (!m || typeof m.setStorage !== 'function' || typeof m.getStorage !== 'function') {
+      store.notice = '当前环境暂不支持本地存储，进度无法保存'; return finish();
+    }
+    store.mode = 'container';
+    function failRead() { store.mode = 'none'; store.notice = '读取本地进度失败，本次不保存进度'; return finish(); }
+    return containerHydrate(m).then(function (ok) { return ok ? finish() : failRead(); }, failRead);
+  }
+  const syncBv = readBuildVersion(xhs.launchOptions) || readLegacyBuildVersion(xhs);
+  if (syncBv !== null) return Promise.resolve(applyVersion(syncBv));
+  const mt = XHS.mt();
+  if (mt && typeof mt.getLaunchOptions === 'function') {
+    let p = null;
+    try { p = mt.getLaunchOptions(); } catch (e) { p = null; }
+    if (p && typeof p.then === 'function') {
+      return Promise.resolve(p).then(function (opts) { return applyVersion(readBuildVersion(opts)); },
+        function () { return applyVersion(null); });
+    }
+  }
+  return Promise.resolve(applyVersion(null));
+}
+function bootGate() {
+  /* 启动门：素材就绪且存档读取/迁移结束才放行进主菜单；存储不可用等提示只播一次 */
+  if (state !== 'boot' || !Sprites.ready || !store.hydrated) return;
+  state = 'menu';
+  if (store.notice) { const msg = store.notice; store.notice = ''; miniToast(msg); }
+}
 
 /* ---------- Web Audio 运行时合成音效（零音频文件、零体积） ---------- */
 const AudioSys = {
@@ -235,7 +452,7 @@ const Sprites = {
     this.loaded++;
     if (this.loaded >= this.total && !this.ready) {
       this.ready = true;
-      if (state === 'boot') state = 'menu';
+      bootGate();                     // v1.5.3：素材就绪 且 存档读取/迁移结束 才进主菜单
     }
   }
 };
@@ -499,14 +716,15 @@ let yang = null;                        // v1.4.0 杨廷和（幕5 讲席段）�
 let projectiles = [];                   // v1.4.0-wip2 批注弹幕：{ kind, x, y, w, h, warn, t }（梁储 moshu 复用此数组）
 let hintText = '';
 let hintStory = false;   // v1.0.3 提示双通道：剧情播报（true）不受提示开关屏蔽，教学提示（false）受 hintsOn 控制
-let endlessBest = parseInt(store.get('ming_escape_best') || '0', 10) || 0;
+/* v1.5.3：存档值不再在声明处同步读存储——由 hydrateStore() 启动灌入 → applyStoredState() 复原（见存储层） */
+let endlessBest = 0;
 let companion = null, companionSpawnAt = -1, companionUsed = false;
 let uiButtons = [];
 /* v1.0.0 八幕扩关：story 翻页（剧情页/史册页）、菜单选关页、进度解锁 */
 let storyPage = 0;              // story 态：0=剧情页 1=史册页
 let menuPage = 'main';          // menu 态：main=主菜单 levels=选关页
-let unlockedActs = parseInt(store.get('ming_escape_unlocked') || '0', 10) || 0;
-let hintsOn = store.get('ming_escape_hints') !== '0';   // v1.0.3 游戏提示开关（默认开，localStorage 持久化）
+let unlockedActs = 0;           // v1.5.3：存档值由 applyStoredState 灌入
+let hintsOn = true;             // v1.0.3 游戏提示开关（默认开；v1.5.3 由 applyStoredState 从存档恢复）
 let tutorUsed = false;          // v1.0.3 幕1教学：首个地面障碍挂起跳提示标（每跑一次）
 let assist = false;             // v1.0.3 幕1辅助模式（本幕累计死亡≥3次自动开启，节奏放慢）
 function unlockAct(i) {
@@ -536,8 +754,7 @@ const ACH = {
   wuzongchu: { name: '无纵出者', short: '关门内应', desc: '第七幕带护驾未消耗的谷大用通关' }
 };
 const ACH_KEY = 'ming_escape_ach';
-let achUnlocked = {};
-try { achUnlocked = JSON.parse(store.get(ACH_KEY) || '{}') || {}; } catch (e) { achUnlocked = {}; }
+let achUnlocked = {};             // v1.5.3：启动存储读取完成后由 applyStoredState 灌入（解析失败按空档处理）
 let achToast = null;              // 当前展示的解锁横幅 { id, t }（t 剩余秒数）
 let achScroll = 0;                // v1.4.0-wip1.3 功名簿纵向滚动偏移（游戏坐标 px）
 let achScrollMax = 0;             // 本帧绘制的最大可滚动量（内容超出视口时 > 0）
@@ -863,24 +1080,21 @@ const XHS = {
   bv: 0,                 // 客户端版本判断值（末 3 位为编译序号，已在比较前 /1000 抹平）
   mt: function () { return (window.xhs && window.xhs.miniTool) ? window.xhs.miniTool : null; }
 };
-/* 能力探测（v1.5.0）：
+/* 能力探测（v1.5.0；v1.5.3 版本读取对齐在线文档 §3.6）：
    - 无 isSupport，一律按方法存在性判断；容器外 window.xhs 为 undefined → 全部降级隐藏
-   - 版本取 buildVersion（数值型，末 3 位编译序号 /1000 抹平）或 getBuildVersion()；
-     取不到版本号时以方法存在为准（文档 §3.1：版本未知不得按低版本走兼容路径）
+   - 版本：同步 launchOptions.miniToolEnv.buildVersion（文档首选）→ 旧字段 buildVersion / getBuildVersion() 兼容；
+     getLaunchOptions() 异步兜底在 hydrateStore 里做，取到有效版本后调 xhsApplyCapabilities() 重算
+   - 取不到版本号（XHS.bv=0）时非存储类能力仍以方法存在为准；存储层不得走兼容路径（见 hydrateStore）
    - 各能力按文档标注的最低客户端分别设门槛：榜单 9.51 / 赞赏·挽留 9.53.3 /
      分享 9.53 / postNote 9.43+ / 存相册 9.42+ / writeTempFile 未标注（有方法即可）
    - 关注作者（followAuthor / getFollowStatus）已于 2026-11-30 24:00 下线，v1.5.0 整段移除
      （平台公告要求移除依赖关注状态的相关逻辑；查询接口下线后统一返回「已关注」） */
-function xhsDetect() {
+function xhsApplyCapabilities() {
   const m = XHS.mt();
   XHS.hasRank = XHS.hasReward = XHS.hasRetention = XHS.hasPostNote = false;
   XHS.hasShare = XHS.hasSaveAlbum = XHS.hasTempFile = false;
   if (!m) { XHS.bv = 0; return; }
-  let bv = (typeof window.xhs.buildVersion === 'number') ? window.xhs.buildVersion
-         : (typeof window.xhs.getBuildVersion === 'function' ? window.xhs.getBuildVersion() : 0);
-  if (typeof bv !== 'number' || !isFinite(bv)) bv = 0;
-  if (bv > 100000) bv = Math.floor(bv / 1000);   // 末 3 位编译序号抹平
-  XHS.bv = bv;
+  const bv = XHS.bv;
   function ver(min) { return (bv === 0) ? true : (bv >= min); }
   XHS.hasRank = ver(9510) && typeof m.submitScore === 'function' && typeof m.getRankList === 'function' && typeof m.getMyRank === 'function';
   XHS.hasReward = ver(9533) && typeof m.rewardAuthor === 'function';
@@ -889,6 +1103,13 @@ function xhsDetect() {
   XHS.hasShare = ver(9530) && typeof m.share === 'function';
   XHS.hasSaveAlbum = ver(9420) && typeof m.saveImageToPhotosAlbum === 'function';
   XHS.hasTempFile = typeof m.writeTempFile === 'function';
+}
+function xhsDetect() {
+  XHS.bv = 0;
+  if (!XHS.mt()) { xhsApplyCapabilities(); return; }
+  const bv = readBuildVersion(window.xhs.launchOptions) || readLegacyBuildVersion(window.xhs);
+  XHS.bv = getClientVersion(bv) || 0;   // 判断值（末 3 位编译序号已在 /1000 时抹平）
+  xhsApplyCapabilities();
 }
 
 /* ----- 端能力 toast（区别于成就横幅） ----- */
@@ -1081,14 +1302,18 @@ const GIFT_KEY = 'ming_escape_gift';
 const GIFT_REVIVE_PER_DAY = 3;
 const GIFT_REVIVE_MAX = 3;     // 再起包库存上限（防刷/防误操作堆叠）
 const GIFT_GUARD_MAX = 3;
-try {
-  const gs = JSON.parse(store.get(GIFT_KEY) || '{}') || {};
-  GIFT.revives = Math.max(0, Math.min(GIFT_REVIVE_MAX, gs.revives | 0));
-  GIFT.guard = Math.max(0, Math.min(GIFT_GUARD_MAX, gs.guard | 0));
-  GIFT.rewarded = !!gs.rewarded;
-  GIFT.dayKey = typeof gs.dayKey === 'string' ? gs.dayKey : '';
-  GIFT.dayCount = gs.dayCount | 0;
-} catch (e) {}
+function applyGiftState() {
+  /* v1.5.3：从存档恢复赠礼库存与每日计数；启动读取完成前按 0 库存默认值（由 applyStoredState 再次调用） */
+  try {
+    const gs = JSON.parse(store.get(GIFT_KEY) || '{}') || {};
+    GIFT.revives = Math.max(0, Math.min(GIFT_REVIVE_MAX, gs.revives | 0));
+    GIFT.guard = Math.max(0, Math.min(GIFT_GUARD_MAX, gs.guard | 0));
+    GIFT.rewarded = !!gs.rewarded;
+    GIFT.dayKey = typeof gs.dayKey === 'string' ? gs.dayKey : '';
+    GIFT.dayCount = gs.dayCount | 0;
+  } catch (e) {}
+}
+applyGiftState();
 function giftSave() {
   try { store.set(GIFT_KEY, JSON.stringify({ revives: GIFT.revives, guard: GIFT.guard, rewarded: GIFT.rewarded, dayKey: GIFT.dayKey, dayCount: GIFT.dayCount })); } catch (e) {}
 }
@@ -1375,17 +1600,15 @@ function savePosterToAlbum() {
     miniToast('保存失败，请检查相册权限');
   });
 }
-/* 复制文案（容器外/旧客户端兜底）：写剪贴板；失败则提示可手动复制到笔记 */
+/* 战报文案兜底（v1.5.3）：容器禁用剪贴板写接口（在线文档 §4.1），
+   按端能力规范改为「展示可选中文本，引导用户长按 / 选中后手动复制」——弹窗由 legend.js 的 openCopyBox 打开 */
 function copyReportText() {
   if (!canShareScores()) return;
   const d = SHARE.data || makeReportData();
   const t = reportText(d);
   SHARE.lastMsg = t;
-  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(t).then(function () { miniToast('已复制战报文案'); }).catch(function () { miniToast('请手动复制下方文案'); });
-  } else {
-    miniToast('请手动复制下方文案');
-  }
+  if (typeof window.openCopyBox === 'function' && window.openCopyBox(t)) return;
+  miniToast('长按选中上方文案手动复制');
 }
 
 /* v1.5.0 我的战报页（功名簿内 tab）：展示成绩 + 分享入口，免费玩家也能看 */
@@ -3822,7 +4045,7 @@ function drawShareSheet(inMenu) {
   if (ch.postNote) { button(bx, y, bw, bh, '发小红书笔记（带战报图）', shareToNote, true); y += bh + gap; }
   if (ch.share) { button(bx, y, bw, bh, '分享给好友（站内面板）', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
   if (ch.saveAlbum) { button(bx, y, bw, bh, '保存战报图到相册', savePosterToAlbum, false); y += bh + gap; }
-  button(bx, y, bw, bh, '复制战报文案', copyReportText, false); y += bh + gap + 4;
+  button(bx, y, bw, bh, '战报文案（长按复制）', copyReportText, false); y += bh + gap + 4;
   if (inMenu) button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { achTab = 'report'; }, false);
   else button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', closeShare, false);
   drawMiniToast();
@@ -4048,17 +4271,19 @@ function frame(now) {
 Sprites.load();
 resetRun();
 xhsDetect();          // v1.5.0 小红书端能力探测：榜单/赞赏/分享/发笔记/存相册（容器外=全降级隐藏）
+hydrateStore();       // v1.5.3 存储读取/迁移：容器内走容器 Storage（≥9.46.0），容器外网页版沿用 localStorage
 /* v1.5.0 赞赏挽留：已开通赞赏能力时，允许用户点关闭容器时由客户端拉起赞赏挽留（不改变任何玩法） */
 (function initCloseRetention() {
   if (!XHS.hasRetention) return;
   const m = XHS.mt();
   try { m.setCloseRetentionEnabled({ enabled: true }); } catch (e) {}
 })();
-/* wip3.6 超时兜底：个别素材挂起时不无限等加载页（8s 强制放行，晚到的图随 onload 自行补位，缺失者走占位绘制） */
+/* wip3.6 超时兜底：个别素材挂起时不无限等加载页（8s 强制放行，晚到的图随 onload 自行补位，缺失者走占位绘制）；
+   v1.5.3：放行同样要等存档读取结束（bootGate） */
 setTimeout(function () {
   if (!Sprites.ready) {
     Sprites.ready = true;
-    if (state === 'boot') state = 'menu';
+    bootGate();
   }
 }, 8000);
 requestAnimationFrame(frame);

@@ -3,7 +3,7 @@
 > 8-bit 像素风横版跑酷。正德十二年，武宗朱厚照微服出京，要抢在巡关御史张钦眼皮底下闯出居庸关；
 > 拾取「大将军印」化身朱寿，撞碎关门、直奔应州。张钦追之不及，痛哭失声。
 >
-> **当前版本 v1.5.0**（2026-12-30）｜ 更新详情见 [RELEASE_NOTES.md](./RELEASE_NOTES.md)
+> **当前版本 v1.5.3**（小工具规范合规修复）｜ 更新详情见 [RELEASE_NOTES.md](./RELEASE_NOTES.md)
 > ｜ 八幕关卡规划见 [dev_plan.md](./dev_plan.md)
 > ｜ **已上线小红书小工具**（链接见文末）
 
@@ -109,6 +109,23 @@ python3 -m http.server 8000
 
 [MIT + NO CLAUDE (MITNC-1.0)](./LICENSE)
 
+## 测试与成就（v1.5.3）
+
+v1.5.3 只做「小工具平台规范合规」修复（按 minitool-zip-builder 1.11.1 在线文档与基线契约），**零玩法数值改动**（不改跳跃物理、刷怪、碰撞、护驾、清关与 14 项成就判定）：
+
+- **存储层改走容器 Storage**：容器内（`window.xhs` 注入）业务读写统一走 `xhs.miniTool.setStorage / getStorage`（客户端 ≥ 9.46.0），启动时一次性灌入内存缓存，写入以 `errMsg === 'setStorage:ok'` 校验；版本未知 / 版本过低 / SDK 方法缺失 / 调用失败时**只留内存并提示，不回退浏览器存储**。容器外（GitHub Pages / bilibili 网页版）沿用 `localStorage`，不受容器规则约束。
+- **旧数据一次性迁移**：容器 Storage 可用且尚未迁移时，只读旧 `localStorage` → 写入容器 → 读回核对 → 全部成功才记迁移标记并清理已迁移的旧 key；任一步失败保留旧数据、下次启动重试。容器里已有值的 key 一律以容器为准（旧值不覆盖新数据）。
+- **移除剪贴板写接口**：战报文案不再调浏览器剪贴板的写接口，改为 `#copybox` 弹窗展示可选中文本（`readonly` textarea），引导用户长按 / 选中后手动复制；按钮文案改为「战报文案（长按复制）」。
+- **客户端版本读取对齐 §3.6**：优先 `launchOptions.miniToolEnv.buildVersion`（`/^[1-9]\d{6,}$/` 校验，末 3 位编译序号 `/1000` 抹平），`getLaunchOptions()` 异步兜底，保留旧字段 `xhs.buildVersion / getBuildVersion()` 兼容；取得有效版本后重算端能力门槛。
+- **CSS 按 Chrome 61 基线重写**：去掉 `inset`、Flex `gap`、`body:has()`、8 位 hex；`min()/clamp()` 改为基线等价拆写 + `@supports` 能力检测增强；安全区 `env()` 先给普通值再覆盖；Grid 间距用 `grid-gap`。
+- **测试**：新增 `tests/v153.test.js` 27 项断言（版本解析 / 容器 Storage 读写与降级 / 旧数据迁移与重试 / 剪贴板替代 / 禁用 API 与语法纪律静态扫描）。
+
+```bash
+node tests/achievements.test.js
+node tests/v150.test.js
+node tests/v153.test.js
+```
+
 ## 测试与成就（v1.5.0）
 
 v1.4.2 修复了素材加载中的两处固定 404（`Yangtinghe.png` 废弃预留、`assets/yin.png` 不存在路径）：杨廷和固定使用 `Yangtinghe_stand.png` 与 `Yangtinghe_leaving.png` 正式立绘，大将军印固定用代码占位印章绘制；画面表现不变。
@@ -126,4 +143,5 @@ v1.5.0 加入「免费无广告 + 自愿打赏赠礼 + 晒成绩/我的战报」
 ```bash
 node tests/achievements.test.js
 node tests/v150.test.js
+node tests/v153.test.js
 ```
