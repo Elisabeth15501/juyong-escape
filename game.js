@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.0）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.1）
  * ------------------------------------------------------------
  * v1.5.0：变现与分享（不改任何物理/刷怪/碰撞/关卡参数，纯增量）——
  *   · 全渠道永久免费、无广告、无付费墙（红线写进 MONETIZE 常量并由测试守卫）：
@@ -3235,7 +3235,8 @@ function drawPauseOverlay() {
   ctx.fillText('途中暂停 · 不计胜负', VW / 2, portrait ? VH / 2 - 30 : VH / 2 - 24);
   button(VW / 2 - 70, portrait ? VH / 2 - 4 : VH / 2 - 2, 140, 30, '继续亲政', function () { paused = false; }, true);
   button(VW / 2 - 70, portrait ? VH / 2 + 40 : VH / 2 + 40, 140, 30, '回銮 · 主菜单', toMenu, false);
-  button(VW / 2 - 70, portrait ? VH / 2 + 80 : VH / 2 + 80, 140, 26, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
+  button(VW / 2 + 2, VH / 2 + 80, 88, 26, '游戏操作指示', function () { window.openGameLegend(); }, false);
+  button(VW / 2 - 90, VH / 2 + 80, 88, 26, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#6a6680';
   ctx.font = '9px sans-serif';
   ctx.fillText('按 P / Esc / 空格 也可继续', VW / 2, portrait ? VH / 2 + 122 : VH / 2 + 120);
@@ -3599,7 +3600,8 @@ function drawMenu() {
   button(VW / 2 - 90, portrait ? 262 : 146, 180, 30, '居庸关 · 无限跑酷', startEndless, false);
   /* v1.4.0 功名簿：成就展示页入口（v1.5.0 起含「我的战报 / 晒成绩」页） */
   button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 我的战报', function () { menuPage = 'ach'; achTab = 'ach'; achScroll = 0; }, false);
-  button(VW / 2 - 90, portrait ? 334 : 214, 180, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
+  button(VW / 2 + 2, portrait ? 334 : 214, 88, 22, '游戏操作指示', function () { window.openGameLegend(); }, false);
+  button(VW / 2 - 90, portrait ? 334 : 214, 88, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#8a86a0';
   ctx.font = '9px sans-serif';
   ctx.fillText('史料：《明史 · 张钦传》《明史 · 武宗本纪》《明武宗实录》', VW / 2, portrait ? 380 : 248);

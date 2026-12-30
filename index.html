@@ -8,10 +8,13 @@
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f1118; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
   #wrap { position: fixed; top: 0; left: 0; width: 100%; height: 100%; inset: 0; display: flex; align-items: center; justify-content: center; }
   canvas { display: block; background: #000; }
+  #legend{position:fixed;inset:0;margin:auto;width:min(88vw,850px);height:min(84vh,680px);max-height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 32px);box-sizing:border-box;border:1px solid #a88b56;padding:clamp(10px,2vw,20px);background:#1d1e2a;color:#ebe6de;font:15px/1.45 system-ui,sans-serif;overscroll-behavior:contain}#legend[open]{display:flex;flex-direction:column}#legend::backdrop{background:#090b14b8}#legend header,#legend nav{display:flex;align-items:center;gap:8px}#legend header{justify-content:space-between;border-bottom:1px solid #504a40;padding-bottom:6px}#legend h2{color:#ffda87;margin:0;font-size:20px}#legend nav{padding:8px 0}#legend button{font:inherit;min-height:44px;border:1px solid #756d70;color:#eee;background:#292937;padding:4px 12px}#legend button[aria-pressed=true]{background:#684020;border-color:#dfb866}#legend main{overflow:auto;min-height:0;flex:1;touch-action:pan-y;overscroll-behavior:contain}#legend h3{font-size:14px;color:#efc47c;margin:9px 0 4px}#legend .friend h3{color:#a7e2cc}#legend .danger h3{color:#ffae99}#legend article{display:flex;align-items:center;gap:10px;padding:8px;background:#282835;border:1px solid #444452;margin:5px 0}#legend img{width:42px;height:48px;object-fit:contain;image-rendering:pixelated}#legend p{margin:2px 0 0;font-size:13px;color:#d1cdd9}#legend small{color:#efc47c;margin-left:6px}@media(orientation:landscape){#legend{height:90vh}#legend main{display:grid;grid-template-columns:1fr 1fr;align-items:start;align-content:start;gap:0 14px}}body:has(#legend[open]){touch-action:auto}
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="game"></canvas></div>
-<script src="./game.js?v=1.5.0"></script>
+<dialog id="legend" aria-labelledby="legend-title"><header><h2 id="legend-title">游戏操作指示</h2><button id="legend-close" autofocus>× 关闭</button></header><nav aria-label="图例分类"><button id="legend-actors">角色图例</button><button id="legend-items">障碍图例</button></nav><main id="legend-list" tabindex="0"></main></dialog>
+<script src="./game.js?v=1.5.1"></script>
+<script src="./legend.js?v=1.5.1"></script>
 </body>
 </html>

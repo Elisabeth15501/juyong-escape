@@ -86,8 +86,21 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
         portrait: portrait, VW, VH
       }));
       assert.strictEqual(info.achCount, 14, '浏览器内 ACH 应为 14 项');
-      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.5.0')), '应加载 ?v=1.5.0 的 game.js');
+      assert.ok(info.scripts.some(s => s.endsWith('/game.js?v=1.5.1')), '应加载 ?v=1.5.1 的 game.js');
 
+      for (const origin of ['menu','pause']) {
+        if(origin==='pause') await page.evaluate(()=>{startEndless();togglePause();render();});
+        const pos=await page.evaluate(()=>{const b=uiButtons.find(v=>String(v.cb).includes('openGameLegend'));const r=canvas.getBoundingClientRect();return [r.left+(b.x+b.w/2)*r.width/VW,r.top+(b.y+b.h/2)*r.height/VH];});
+        if(prof.hasTouch) await page.touchscreen.tap(...pos); else await page.mouse.click(...pos);
+        await page.locator('#legend[open]').waitFor();
+        await page.locator('#legend-items').click();await page.waitForFunction(()=>Array.from(document.querySelectorAll('#legend-list img')).every(i=>i.naturalWidth>0));
+        assert.strictEqual(await page.locator('#legend-list article').count(),6);
+        await page.keyboard.press('p');
+        if(origin==='pause') await page.keyboard.press('Escape'); else await page.locator('#legend-close').click();
+        assert.strictEqual(await page.locator('#legend[open]').count(),0);
+        assert.ok(await page.evaluate(origin=>origin==='pause'?state==='play'&&paused:state==='menu'&&menuPage==='main',origin));
+        if(origin==='pause') await page.evaluate(()=>{toMenu();render();});
+      }
       // 真实点击主菜单「功名簿 · 成就」按钮
       const btn = await page.evaluate(() => {
         const b = uiButtons.find(x => x.w === 180 && x.h === 24) || uiButtons[0];
@@ -128,7 +141,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
       assert.deepStrictEqual(badUrls, [], '不允许出现任何资源 404 或请求失败');
       assert.strictEqual(errors.length, 0, '运行期零 JS/控制台报错，实际报错: ' + errors.join(' | '));
 
-      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.5.0 加载, 严格零404/零控制台错误)');
+      results.push(prof.name + ': OK (ACH=14, 功名簿点击/滚动正常, ?v=1.5.1 加载, 严格零404/零控制台错误)');
       await ctx.close();
     }
 
