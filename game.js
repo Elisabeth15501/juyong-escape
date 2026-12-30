@@ -1,6 +1,19 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.4）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.5）
+ * ------------------------------------------------------------
+ * v1.5.5：界面自审 P0 修复（零玩法数值改动；AI 味审查报告 I-1 / I-4 / I-5 / I-6 / I-7 / I-8 / I-14 / I-17 / I-20）——
+ *   · 万里榜底部渐隐遮罩宽度 0→VW（原本 fillRect 宽 0 不产生像素，滚动行在 viewBottom 被硬切）；
+ *   · 暂停时跳过教学播报条（drawHUD 的 hint 分支加 !paused），不再与暂停页按键提示叠印；
+ *   · 横屏主菜单「赞赏作者」药丸移到右上角（x = VW - 152, y = 10），不再压住底部两行说明；
+ *   · 万里榜昵称按「右侧分数宽 + 8px 净距」算可用宽度，超宽用 fitText 逐字截断补「…」；
+ *   · wrapText 加行首禁则（避头）回退：断行后行首命中禁则标点时，把上一行末字一并下移一行；
+ *   · 文案去实现语／去平台词：成就「90毫秒」→「一瞬」、图例「屏缘」→「屏幕右缘」、
+ *     万里榜错误「功能未开通」→「万里榜暂未开榜」、分享按钮去掉「（站内面板）」；
+ *     发笔记 15501（图片格式不被支持）时真的置 XHS.hasPostNote=false 隐藏入口（文案不再空承诺）；
+ *   · 图例入口按钮与弹窗标题「游戏操作指示」→「角色与障碍图例」（内容本来就是角色/障碍图例）。
+ * ------------------------------------------------------------
+ * v1.5.4：移除被禁的相册写入能力（系统相册保存入口由 v1.5.4 删除）。
  * ------------------------------------------------------------
  * v1.5.3：小工具规范合规修复（minitool-zip-builder 1.11.1 / 小工具在线文档；零玩法数值改动）
  *   · 存储层改写：容器内业务读写统一走容器 Storage（xhs.miniTool.setStorage/getStorage，客户端 ≥9.46.0）；
@@ -746,7 +759,7 @@ const ACH = {
   shanshen:  { name: '闪身步', short: '临门身法', desc: '在侍卫即将贴身时起跳，不借变身或护驾干净越过侍卫' },
   duobuqi:   { name: '惹不起躲不起', short: '绕开御史', desc: '跳过巡逻的张钦且不触发追击，不借变身或护驾' },
   dali:      { name: '大力出奇迹', short: '硬撞千斤闸', desc: '变身朱寿期间迎面撞碎一扇千斤闸' },
-  niudun:    { name: '牛顿棺材板', short: '踩空硬拔', desc: '走下高台踩空后，在90毫秒内起跳并活着落地' },
+  niudun:    { name: '牛顿棺材板', short: '踩空硬拔', desc: '走下高台踩空后，一瞬起跳并活着落地' },
   meikai:    { name: '梅开二度', short: '两连撞晕', desc: '同一局内两次引追兵张钦撞障碍退场' },
   maozi:     { name: '帽子戏法', short: '三连撞晕', desc: '同一局内三次引追兵张钦撞障碍退场' },
   dasi:      { name: '大四喜', short: '四连撞晕', desc: '同一局内四次引追兵张钦撞障碍退场' },
@@ -984,19 +997,37 @@ function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 function fmtLi(px) { return Math.floor(px / PX_PER_LI); }
+/* 行首禁则标点（避头）：这些字符不得出现在行首（v1.5.5 I-8 / I-17） */
+const WRAP_NO_HEAD = '。，、；：！？）」』》〉】·…%,.;:!?)';
 function wrapText(text, x, y, maxW, lh) {
   /* 先按手动 \n 分段，再按实际宽度自动断行（中文无空格，逐字贪心断行），
-     防止竖屏长引文水平溢出屏幕 */
+     防止竖屏长引文水平溢出屏幕。
+     v1.5.5：断行处若新行首字命中行首禁则标点，把上一行末字一并下移一行（避头回退），
+     避免「。」「，」「·」被甩到行首孤悬 */
   const paras = String(text).split('\n');
   let yy = y;
   for (let p = 0; p < paras.length; p++) {
+    const src = paras[p];
     let line = '';
-    for (let i = 0; i < paras[p].length; i++) {
-      const test = line + paras[p][i];
+    for (let i = 0; i < src.length; i++) {
+      const ch = src.charAt(i);
+      const test = line + ch;
       if (line && ctx.measureText(test).width > maxW) {
+        /* 断在空格上时不把空格挪到新行（否则「· 逃。——…」看着像行首孤悬的·）：
+           先丢掉行尾空格，再让禁则标点走正常避头回退（v1.5.5 I-17） */
+        if (ch === ' ') { continue; }
+        /* 间隔号「·」与省略号「…」允许挂在上一行行尾（宽度只多几像素），
+           省得它们掉到行首孤悬，也避免把前面的字硬拆出半个词 */
+        if (ch === '·' || ch === '…') { line = test; continue; }
+        while (line.length > 1 && line.charAt(line.length - 1) === ' ') line = line.slice(0, -1);
+        let carry = '';
+        if (WRAP_NO_HEAD.indexOf(ch) >= 0 && line.length > 1) {
+          carry = line.charAt(line.length - 1);
+          line = line.slice(0, -1);
+        }
         ctx.fillText(line, x, yy);
         yy += lh;
-        line = paras[p][i];
+        line = carry + ch;
       } else {
         line = test;
       }
@@ -1004,6 +1035,16 @@ function wrapText(text, x, y, maxW, lh) {
     if (line) { ctx.fillText(line, x, yy); yy += lh; }
   }
   return yy;
+}
+/* 单行文本按当前 ctx.font 截断到 maxW 内，超出补「…」（v1.5.5 I-7 榜单长昵称不压分数） */
+function fitText(text, maxW) {
+  const s = String(text == null ? '' : text);
+  if (!(maxW > 0)) return '';
+  if (ctx.measureText(s).width <= maxW) return s;
+  let cut = s.length;
+  while (cut > 1 && ctx.measureText(s.slice(0, cut) + '…').width > maxW) cut--;
+  const out = s.slice(0, cut) + '…';
+  return ctx.measureText(out).width <= maxW ? out : '…';
 }
 
 /* ---------- 流程控制 ---------- */
@@ -1168,7 +1209,7 @@ function rankSubmit(li) {
 }
 function loadRank(force) {
   const m = XHS.mt();
-  if (!XHS.hasRank || !m) { RANK.status = 'error'; RANK.errMsg = '功能未开通'; return; }
+  if (!XHS.hasRank || !m) { RANK.status = 'error'; RANK.errMsg = '万里榜暂未开榜'; return; }
   if (RANK.status === 'loading' && !force) return;
   const req = ++RANK.reqId;
   RANK.status = 'loading'; RANK.backoffN = 0; RANK.mine = null;
@@ -1181,7 +1222,7 @@ function loadRank(force) {
     }).catch(function (e) {
       if (req !== RANK.reqId) return;
       const c = e && e.errCode;
-      if (c === 1005 || c === 10003) { XHS.hasRank = false; RANK.status = 'error'; RANK.errMsg = '功能未开通'; return; }
+      if (c === 1005 || c === 10003) { XHS.hasRank = false; RANK.status = 'error'; RANK.errMsg = '万里榜暂未开榜'; return; }
       if (c === 2002 && RANK.backoffN < 4) {                // 榜单未就绪：500ms/1s/2s/4s 退避
         RANK.backoffN++;
         setTimeout(function () { if (req === RANK.reqId) fetchList(); }, 500 * Math.pow(2, RANK.backoffN - 1));
@@ -1557,7 +1598,7 @@ function shareToNote() {
   }).catch(function (e) {
     SHARE.busy = false;
     const c = e && e.errCode;
-    if (c === 15501) miniToast('图片格式不被支持，已隐藏发笔记入口');
+    if (c === 15501) { XHS.hasPostNote = false; miniToast('图片格式不被支持，已隐藏发笔记入口'); }
     else miniToast('发笔记暂不可用，可改用分享');
   });
 }
@@ -3402,7 +3443,7 @@ function drawHUD() {
     ctx.fillText('威武大将军 朱寿', VW - 52, 18);
     ctx.fillRect(VW - 90, 21, 76 * (transformT / TRANSFORM_TIME), 4);
   }
-  if (hintT > 0 && state === 'play' && (hintsOn || hintStory)) {   // 剧情播报不受提示开关屏蔽（wip18）
+  if (hintT > 0 && state === 'play' && !paused && (hintsOn || hintStory)) {   // 剧情播报不受提示开关屏蔽（wip18）；暂停时不画（v1.5.5）
     ctx.globalAlpha = Math.min(1, hintT);
     ctx.font = '9px sans-serif';
     ctx.textAlign = 'center';
@@ -3447,7 +3488,7 @@ function drawPauseOverlay() {
   ctx.fillText('途中暂停 · 不计胜负', VW / 2, portrait ? VH / 2 - 30 : VH / 2 - 24);
   button(VW / 2 - 70, portrait ? VH / 2 - 4 : VH / 2 - 2, 140, 30, '继续亲政', function () { paused = false; }, true);
   button(VW / 2 - 70, portrait ? VH / 2 + 40 : VH / 2 + 40, 140, 30, '回銮 · 主菜单', toMenu, false);
-  button(VW / 2 + 2, VH / 2 + 80, 88, 26, '游戏操作指示', function () { window.openGameLegend(); }, false);
+  button(VW / 2 + 2, VH / 2 + 80, 88, 26, '角色与障碍图例', function () { window.openGameLegend(); }, false);
   button(VW / 2 - 90, VH / 2 + 80, 88, 26, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#6a6680';
   ctx.font = '9px sans-serif';
@@ -3598,19 +3639,27 @@ function drawRankBoard() {
       ctx.fillText(String(rk), portrait ? 23 : 22, y + rowH / 2 + 4);
       const noName = (it.nickname == null || it.nickname === '');
       drawAvatar(it.avatar || null, it.nickname, portrait ? 46 : 50, y + rowH / 2, portrait ? 10 : 9, i);
+      /* v1.5.5（I-7）：先量右侧分数宽，昵称可用宽 = 右边距 - 分数宽 - 8 净距 - 昵称起点 x，
+         超宽用 fitText 逐字截断补「…」，保证长昵称不压住分数 */
+      const scoreTxt = (typeof it.score === 'number' ? it.score : 0) + ' 里';
+      ctx.font = 'bold ' + (portrait ? 11 : 10) + 'px sans-serif';
+      const scoreW = ctx.measureText(scoreTxt).width;
+      ctx.fillStyle = '#ffd76a'; ctx.textAlign = 'right';
+      ctx.fillText(scoreTxt, VW - 12, y + rowH / 2 + 4);
+      const nameX = portrait ? 62 : 66;
       ctx.fillStyle = noName ? '#8a86a0' : '#e8e4d8';
       ctx.font = (portrait ? 10 : 9) + 'px sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText(noName ? '无名' : it.nickname, portrait ? 62 : 66, y + rowH / 2 + 4);
-      ctx.fillStyle = '#ffd76a'; ctx.font = 'bold ' + (portrait ? 11 : 10) + 'px sans-serif'; ctx.textAlign = 'right';
-      ctx.fillText((typeof it.score === 'number' ? it.score : 0) + ' 里', VW - 12, y + rowH / 2 + 4);
+      ctx.fillText(fitText(noName ? '无名' : String(it.nickname), VW - 12 - scoreW - 8 - nameX), nameX, y + rowH / 2 + 4);
     }
   }
   ctx.restore();
 
   /* 渐隐 + 提示 */
+  /* v1.5.5（I-14 / 自检）：渐隐终色对齐榜单合成底色——底是 #151a2c，全屏又叠了一层
+     rgba(8,10,20,0.35)，合成后是 rgb(16,20,36)；用 #151a2c 收尾会比周围亮，留下一条横带接缝 */
   const grd = ctx.createLinearGradient(0, viewBottom - 26, 0, viewBottom);
-  grd.addColorStop(0, 'rgba(21,26,44,0)'); grd.addColorStop(1, 'rgba(21,26,44,1)');
-  ctx.fillStyle = grd; ctx.fillRect(0, viewBottom - 26, 0, 26);
+  grd.addColorStop(0, 'rgba(16,20,36,0)'); grd.addColorStop(1, 'rgba(16,20,36,1)');
+  ctx.fillStyle = grd; ctx.fillRect(0, viewBottom - 26, VW, 26);
   ctx.fillStyle = '#6a6680'; ctx.font = '8px sans-serif'; ctx.textAlign = 'center';
   if (portrait) {
     ctx.fillText('▼ 前 100 名 · 滚动查看', VW / 2, 420);
@@ -3812,7 +3861,7 @@ function drawMenu() {
   button(VW / 2 - 90, portrait ? 262 : 146, 180, 30, '居庸关 · 无限跑酷', startEndless, false);
   /* v1.4.0 功名簿：成就展示页入口（v1.5.0 起含「我的战报 / 晒成绩」页） */
   button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 成就', function () { menuPage = 'ach'; achTab = 'ach'; achScroll = 0; }, false);
-  button(VW / 2 + 2, portrait ? 334 : 214, 88, 22, '游戏操作指示', function () { window.openGameLegend(); }, false);
+  button(VW / 2 + 2, portrait ? 334 : 214, 88, 22, '角色与障碍图例', function () { window.openGameLegend(); }, false);
   button(VW / 2 - 90, portrait ? 334 : 214, 88, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#8a86a0';
   ctx.font = '9px sans-serif';
@@ -3822,7 +3871,7 @@ function drawMenu() {
   /* 透明承诺 + 容器内自愿打赏（9.53.3+ 才有；免费玩家不点也没有任何损失——无付费墙） */
   ctx.fillStyle = '#5f6b5f';
   ctx.font = '9px sans-serif';
-  drawRewardPill(VW / 2 - 70, portrait ? 438 : VH - 22, 140, 16, false);
+  drawRewardPill(portrait ? VW / 2 - 70 : VW - 152, portrait ? 438 : 10, 140, 16, false);
   drawMiniToast();
 }
 
@@ -4024,7 +4073,7 @@ function drawShareSheet(inMenu) {
   let y = end + (portrait ? 16 : 4);
   const bh = portrait ? 29 : 22, gap = portrait ? 8 : 4;
   if (ch.postNote) { button(bx, y, bw, bh, '发小红书笔记（带战报图）', shareToNote, true); y += bh + gap; }
-  if (ch.share) { button(bx, y, bw, bh, '分享给好友（站内面板）', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
+  if (ch.share) { button(bx, y, bw, bh, '分享给好友', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
   button(bx, y, bw, bh, '战报文案（长按复制）', copyReportText, false); y += bh + gap + 4;
   if (inMenu) button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { achTab = 'report'; }, false);
   else button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', closeShare, false);
