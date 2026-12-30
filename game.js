@@ -1,6 +1,19 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.4.2）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.0）
+ * ------------------------------------------------------------
+ * v1.5.0：变现与分享（不改任何物理/刷怪/碰撞/关卡参数，纯增量）——
+ *   · 全渠道永久免费、无广告、无付费墙（红线写进 MONETIZE 常量并由测试守卫）：
+ *     GitHub Pages / 小红书小工具 / bilibili toy 三端核心体验一致。
+ *   · 自愿打赏（rewardAuthor，9.53.3+）：结算页/主菜单/终章/战报 4 处低调入口；
+ *     随打赏赠「再起包」（死亡瞬间自动抵扣一次致死碰撞）与「护驾符」（召唤谷大用护驾一次）；
+ *     均为纯增益、非消耗品、每日 3 次上限、库存各 3 上限、不依赖支付回执（平台不回传金额）、
+ *     免费玩家零依赖（不点打赏照样通关全 8 幕 + 无限模式）。setCloseRetentionEnabled 开赞赏挽留。
+ *   · 晒成绩（SHARE）：Canvas 战报海报 3:4 → postNote 带图发笔记（mentionAuthor 9.62+ 自动署名）/
+ *     share 站内面板（每天 10 次频控）/ 存相册 / 复制文案兜底；报告不含任何用户身份字段（合规）。
+ *   · 我的战报（功名簿三页：成就 / 我的战报 / 晒成绩）：成绩展示区，免费可见。
+ *   · 移除已下线的关注作者逻辑（followAuthor / getFollowStatus，平台公告 2026-11-30 24:00 止）。
+ *   · ES2017 / Chrome 61 兼容：全程不使用可选链、空值合并、箭头函数、模板字符串与内联脚本。
  * ------------------------------------------------------------
  * v1.4.2：素材加载清理（零玩法改动）——废弃未使用的 Yangtinghe.png 四帧横排预留加载键、
  *     SHEET_FRAMES.yang 与 drawYang 死分支（杨廷和固定走 yang_stand / yang_leaving 两张正式立绘）；
@@ -468,6 +481,7 @@ let levelIndex = 0;
 let gt = 0, last = 0;
 let player, obstacles, items, particles, gate;
 let dist, speed, spawnT, sealT, transformT, hintT, shakeT;
+let reviveInvuln = 0;                  // v1.5.0 再起包复活后的短暂免疫（1.2s）：只免碰撞、不改速度、不触发变身特效与成就判定
 let usedSeals, gateDone, finaleT, finaleSmashed, finaleCry;
 let outro = false, outroT = 0;          // v1.0.0 出关演出（马里奥式走关）
 let outroNext = 'finale';               // 演出去向：幕8='finale' 终章字幕；其余幕='clear' 结算页（v1.0.3 各幕均有驰出演出，不再瞬间冻结）
@@ -791,6 +805,7 @@ function resetRun() {
   spawnT = 1.4;
   sealT = 9 + Math.random() * 5;
   transformT = 0;
+  reviveInvuln = 0;
   hintT = 4.5;
   shakeT = 0;
   usedSeals = [];
@@ -839,98 +854,41 @@ function startLevel(i) {
    - 合规红线：只用平台返回的昵称头像，不自行采集或存储用户小红书资料 */
 const XHS = {
   hasRank: false,
-  hasFollow: false,
+  hasReward: false,      // v1.5.0 赞赏（rewardAuthor）
+  hasRetention: false,   // v1.5.0 关闭赞赏挽留（setCloseRetentionEnabled）
+  hasPostNote: false,    // v1.5.0 带图发笔记（postNote）
+  hasShare: false,       // v1.5.0 小工具分享面板（share）
+  hasSaveAlbum: false,   // v1.5.0 存相册（saveImageToPhotosAlbum）
+  hasTempFile: false,    // v1.5.0 base64 转临时文件（writeTempFile）
+  bv: 0,                 // 客户端版本判断值（末 3 位为编译序号，已在比较前 /1000 抹平）
   mt: function () { return (window.xhs && window.xhs.miniTool) ? window.xhs.miniTool : null; }
 };
+/* 能力探测（v1.5.0）：
+   - 无 isSupport，一律按方法存在性判断；容器外 window.xhs 为 undefined → 全部降级隐藏
+   - 版本取 buildVersion（数值型，末 3 位编译序号 /1000 抹平）或 getBuildVersion()；
+     取不到版本号时以方法存在为准（文档 §3.1：版本未知不得按低版本走兼容路径）
+   - 各能力按文档标注的最低客户端分别设门槛：榜单 9.51 / 赞赏·挽留 9.53.3 /
+     分享 9.53 / postNote 9.43+ / 存相册 9.42+ / writeTempFile 未标注（有方法即可）
+   - 关注作者（followAuthor / getFollowStatus）已于 2026-11-30 24:00 下线，v1.5.0 整段移除
+     （平台公告要求移除依赖关注状态的相关逻辑；查询接口下线后统一返回「已关注」） */
 function xhsDetect() {
   const m = XHS.mt();
-  if (!m) { XHS.hasRank = false; XHS.hasFollow = false; return; }
-  let ok = true;
-  const bv = (typeof window.xhs.buildVersion === 'number') ? window.xhs.buildVersion
-           : (typeof window.xhs.getBuildVersion === 'function' ? window.xhs.getBuildVersion() : 0);
-  if (bv && bv < 9510) ok = false;
-  XHS.hasRank = ok && typeof m.submitScore === 'function' && typeof m.getRankList === 'function' && typeof m.getMyRank === 'function';
-  XHS.hasFollow = ok && typeof m.followAuthor === 'function' && typeof m.getFollowStatus === 'function';
-}
-
-/* ----- 关注作者 ----- */
-const FOLLOW = { status: 0, pending: false, lastQ: 0 };
-function refreshFollow(force) {
-  const m = XHS.mt();
-  if (!XHS.hasFollow || FOLLOW.pending) return;
-  const now = Date.now();
-  if (!force && now - FOLLOW.lastQ < 20000) return;    // 节流：状态查询不追帧
-  FOLLOW.lastQ = now;
-  FOLLOW.pending = true;
-  m.getFollowStatus().then(function (r) {
-    FOLLOW.pending = false;
-    const s = r && r.follow_status;
-    if (s === 0 || s === 1 || s === 2) FOLLOW.status = s;   // -1 失败：沿用上次缓存（失败不缓存）
-  }).catch(function () { FOLLOW.pending = false; });
-}
-function onFollowTap() {
-  const m = XHS.mt();
-  if (!XHS.hasFollow || FOLLOW.pending) return;
-  if (FOLLOW.status === 1 || FOLLOW.status === 2) return;
-  FOLLOW.pending = true;
-  m.followAuthor().then(function (r) {
-    FOLLOW.pending = false;
-    const s = r && r.follow_status;
-    if (s === 1 || s === 2) { FOLLOW.status = s; }
-    else if (s === -1) miniToast('关注暂未成功，请稍后再试');
-  }).catch(function (e) {
-    FOLLOW.pending = false;
-    const c = e && e.errCode;
-    if (c === 15404) miniToast('今日关注引导已达上限，明天再来');
-    /* 20002 用户关闭确认框 / 10003 流程进行中：静默 */
-  });
-}
-/* 关注入口绘制：status 0 = 金色药丸（呼吸）｜1 = 灰字收起｜2 = 不渲染（调用方过滤） */
-function drawFollowPill(x, y, w, h, withCtxText) {
-  if (FOLLOW.status === 1) {
-    ctx.fillStyle = '#6a6680'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('已关注 ♥', x + w / 2, y + h / 2 + 3);
-    return;
-  }
-  ctx.save();
-  ctx.globalAlpha = 0.72 + 0.28 * Math.sin(gt * 2.4);
-  ctx.fillStyle = 'rgba(255,215,106,0.08)'; ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(255,215,106,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-  ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(withCtxText ? '♥ 关注作者 · 游戏更新第一时间知道' : '♥ 关注作者', x + w / 2, y + h / 2 + 3);
-  ctx.restore();
-  uiButtons.push({ x: x, y: y, w: w, h: h, cb: onFollowTap });
-}
-/* 主菜单关注入口：竖屏 = 页脚药丸 y424；横屏 = 页脚右落款（与点按行同基线，设计稿 v3.2） */
-function drawFollowMenu() {
-  if (!XHS.hasFollow || FOLLOW.status === 2) return;
-  refreshFollow(false);
-  if (portrait) {
-    if (FOLLOW.status === 0) drawFollowPill(VW / 2 - 60, 424, 120, 18, false);
-    else { ctx.fillStyle = '#6a6680'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('已关注 ♥', VW / 2, 437); }
-  } else {
-    ctx.font = '9px sans-serif'; ctx.textAlign = 'right';
-    if (FOLLOW.status === 0) {
-      ctx.save(); ctx.globalAlpha = 0.72 + 0.28 * Math.sin(gt * 2.4);
-      ctx.fillStyle = '#ffd76a'; ctx.fillText('♥ 关注作者', VW - 10, 267); ctx.restore();
-      uiButtons.push({ x: VW - 72, y: 256, w: 62, h: 18, cb: onFollowTap });
-    } else { ctx.fillStyle = '#6a6680'; ctx.fillText('已关注 ♥', VW - 10, 267); }
-  }
-}
-/* 终章落款行：实录引文与按钮行之间（设计稿 v3.2） */
-function drawFollowSeal() {
-  if (!XHS.hasFollow || FOLLOW.status === 2) return;
-  refreshFollow(false);
-  const y = portrait ? 390 : 194;                 // 文字基线
-  ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-  if (FOLLOW.status === 1) {
-    ctx.fillStyle = '#6a6680'; ctx.font = '9px sans-serif'; ctx.fillText('已关注 ♥', VW / 2, y);
-    return;
-  }
-  ctx.save(); ctx.globalAlpha = 0.72 + 0.28 * Math.sin(gt * 2.4);
-  ctx.fillStyle = '#ffd76a'; ctx.fillText('♥ 关注作者 · 出关故事，未完待续', VW / 2, y);
-  ctx.restore();
-  uiButtons.push({ x: VW / 2 - 90, y: y - 12, w: 180, h: 18, cb: onFollowTap });
+  XHS.hasRank = XHS.hasReward = XHS.hasRetention = XHS.hasPostNote = false;
+  XHS.hasShare = XHS.hasSaveAlbum = XHS.hasTempFile = false;
+  if (!m) { XHS.bv = 0; return; }
+  let bv = (typeof window.xhs.buildVersion === 'number') ? window.xhs.buildVersion
+         : (typeof window.xhs.getBuildVersion === 'function' ? window.xhs.getBuildVersion() : 0);
+  if (typeof bv !== 'number' || !isFinite(bv)) bv = 0;
+  if (bv > 100000) bv = Math.floor(bv / 1000);   // 末 3 位编译序号抹平
+  XHS.bv = bv;
+  function ver(min) { return (bv === 0) ? true : (bv >= min); }
+  XHS.hasRank = ver(9510) && typeof m.submitScore === 'function' && typeof m.getRankList === 'function' && typeof m.getMyRank === 'function';
+  XHS.hasReward = ver(9533) && typeof m.rewardAuthor === 'function';
+  XHS.hasRetention = XHS.hasReward && ver(9533) && typeof m.setCloseRetentionEnabled === 'function';
+  XHS.hasPostNote = ver(9420) && typeof m.postNote === 'function';
+  XHS.hasShare = ver(9530) && typeof m.share === 'function';
+  XHS.hasSaveAlbum = ver(9420) && typeof m.saveImageToPhotosAlbum === 'function';
+  XHS.hasTempFile = typeof m.writeTempFile === 'function';
 }
 
 /* ----- 端能力 toast（区别于成就横幅） ----- */
@@ -1054,25 +1012,32 @@ function drawAvatar(url, name, cx, cy, r, seed) {
   ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
 }
-/* 结算页两个入口（仅无限模式；rank 降级时关注药丸回退 y288/y198——设计稿 v3.2 联动规则） */
+/* 结算页入口（v1.5.0）：无限模式 = 晒成绩 + 万里榜；过关页 = 晒本幕。v1.4.2 的关注作者入口已随
+   followAuthor / getFollowStatus 接口下线整段移除（平台公告 2026-11-30 24:00 起）。 */
 function drawGameoverXhsEntries() {
-  const rankOK = XHS.hasRank;
-  if (rankOK) {
-    ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(VW / 2 - 90, portrait ? 288 : 194, 180, portrait ? 24 : 22);
+  /* 横屏按钮行 y150 h26（150..176）→ 晒成绩 182..204、万里榜 210..234、赏药丸 240..；竖屏同理顺延 */
+  const yRank = portrait ? 304 : 210;
+  const yShare = portrait ? 276 : 182;
+  if (XHS.hasRank) {
+    ctx.fillStyle = 'rgba(20,24,34,0.85)'; ctx.fillRect(VW / 2 - 90, yRank, 180, 24);
     ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1;
-    ctx.strokeRect(VW / 2 - 89.5, (portrait ? 288 : 194) + 0.5, 179, (portrait ? 24 : 22) - 1);
+    ctx.strokeRect(VW / 2 - 89.5, yRank + 0.5, 179, 23);
     ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('万里榜 · 谁跑得更远 ▸', VW / 2, (portrait ? 288 : 194) + (portrait ? 16 : 15));
-    uiButtons.push({ x: VW / 2 - 90, y: portrait ? 288 : 194, w: 180, h: portrait ? 24 : 22, cb: function () { openRank('gameover'); } });
+    ctx.fillText('万里榜 · 谁跑得更远 ▸', VW / 2, yRank + 16);
+    uiButtons.push({ x: VW / 2 - 90, y: yRank, w: 180, h: 24, cb: function () { openRank('gameover'); } });
   }
-  if (XHS.hasFollow) {
-    refreshFollow(false);
-    if (FOLLOW.status !== 2) {
-      const fy = portrait ? (rankOK ? 326 : 288) : (rankOK ? 230 : 198);
-      if (FOLLOW.status === 0) drawFollowPill(VW / 2 - 95, fy, 190, 18, true);
-      else { ctx.fillStyle = '#6a6680'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('已关注 ♥', VW / 2, fy + 13); }
-    }
-  }
+  sharePill(VW / 2 - 90, yShare, 180, 22, '晒成绩 ▸', function () { openShare('endless'); });
+}
+/* 通用分享药丸（v1.5.0）：结算页 / 通关页共用；主色暗金描边、不抢「再来一次」的视觉权重 */
+function sharePill(x, y, w, h, label, cb) {
+  if (!XHS.hasShare && !XHS.hasPostNote) return;   // 容器外 / 旧客户端：晒成绩入口整体隐藏（核心玩法不受影响）
+  ctx.fillStyle = 'rgba(20,24,34,0.85)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(label, x + w / 2, y + h / 2 + 4);
+  uiButtons.push({ x: x, y: y, w: w, h: h, cb: cb });
 }
 
 function startEndless() {
@@ -1082,6 +1047,343 @@ function startEndless() {
   hintText = '点按跳跃 · 拾「大将军印」变身朱寿！'; hintStory = true;
   state = 'play';
 }
+
+/* ============================================================
+ * v1.5.0 红线（写入代码，待测试断言）：
+ *   1. 全渠道（小红书小工具 / GitHub Pages / bilibili toy）核心体验永久免费、无广告、无付费墙。
+ *   2. 收入机制只有两类，且都是「自愿」：① 自愿打赏（平台 rewardAuthor 客户端托管收费）；
+ *      ② 随打赏赠送的补充内容（再起一次机会 / 护驾符）。赠礼是纯增益、非消耗品、不卡进度，
+ *      免费玩家不花一分钱也能通关全部 8 幕 + 无限模式，任何关卡入口都不要求打赏/分享解锁。
+ *   3. 不接第三方广告、不接站外支付、不索取任何个人信息。
+ * ============================================================ */
+const MONETIZE = { freeCore: true, ads: false, paywall: false, donationOnly: true };
+
+/* ----- v1.5.0 自愿打赏赠礼（DROP / GIFT）-----
+   边界（都是硬约束）：
+   - 免费玩家零依赖：所有入口必须在未打赏时也完整可用；赠礼只在「已经主动打赏过」之后才发放。
+   - 不依赖支付回执：rewardAuthor 成功只回 'rewardAuthor:ok'，不回传金额/是否支付（文档 §3.18），
+     所以「是否打赏过」只能靠我们自己的本地标记 GIFT.rewarded 判断——用户点了赞赏按钮即视为一次
+     自愿打赏（即使中途取消，平台侧也不会产生扣费）。
+   - 发放幂等 + 上限：每次打赏只发一次赠礼，每天最多 3 次（防重复弹与滥用），标记持久化。
+   - 非消耗品：再起包 = 本局死亡前多承受一次碰撞（不扣次数之外的任何资源，不改变速度/分数/成就判定）；
+     护驾符 = 复活后额外召唤一次谷大用护驾（与关卡中本来就会登场的谷大用同机制，不叠加）。
+   - 不付费也能拿到：无付费墙、无广告解锁、无强制付费、无任何形式的有偿复活入口。 */
+const GIFT = {
+  revives: 0,      // 待用「再起包」次数
+  guard: 0,        // 待用「护驾符」张数
+  rewarded: false, // 是否已进行过一次自愿打赏（用于解锁赠礼资格）
+  dayKey: '',      // 今日日期键，跨天重置今日发放计数
+  dayCount: 0,     // 今日已发放的打赏赠礼次数（上限 3）
+  pending: false,  // 赞赏流程进行中（防重复调起）
+  runsThisSession: 0
+};
+const GIFT_KEY = 'ming_escape_gift';
+const GIFT_REVIVE_PER_DAY = 3;
+const GIFT_REVIVE_MAX = 3;     // 再起包库存上限（防刷/防误操作堆叠）
+const GIFT_GUARD_MAX = 3;
+try {
+  const gs = JSON.parse(store.get(GIFT_KEY) || '{}') || {};
+  GIFT.revives = Math.max(0, Math.min(GIFT_REVIVE_MAX, gs.revives | 0));
+  GIFT.guard = Math.max(0, Math.min(GIFT_GUARD_MAX, gs.guard | 0));
+  GIFT.rewarded = !!gs.rewarded;
+  GIFT.dayKey = typeof gs.dayKey === 'string' ? gs.dayKey : '';
+  GIFT.dayCount = gs.dayCount | 0;
+} catch (e) {}
+function giftSave() {
+  try { store.set(GIFT_KEY, JSON.stringify({ revives: GIFT.revives, guard: GIFT.guard, rewarded: GIFT.rewarded, dayKey: GIFT.dayKey, dayCount: GIFT.dayCount })); } catch (e) {}
+}
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+/* 发放赠礼（幂等 + 每日 3 次上限）：仅在用户已完成一次自愿打赏后调用。
+   返回 true 表示本次发放成功，false 表示今日已达上限（此时仅提示、不发放）。 */
+function grantRewardGift() {
+  const k = todayKey();
+  if (GIFT.dayKey !== k) { GIFT.dayKey = k; GIFT.dayCount = 0; }
+  if (GIFT.dayCount >= GIFT_REVIVE_PER_DAY) return false;
+  GIFT.dayCount++;
+  /* 随打赏赠送：1 个再起包 + 1 张护驾符（各自有库存上限；满了就只发另一项，都满了仍计次但不再堆叠） */
+  if (GIFT.revives < GIFT_REVIVE_MAX) GIFT.revives++;
+  if (GIFT.guard < GIFT_GUARD_MAX) GIFT.guard++;
+  giftSave();
+  return true;
+}
+/* 打赏入口（自愿）：先能力探测；9.53.3 以下静默隐藏，核心玩法不受影响。
+   点按 → 调起平台赞赏 → 成功后发赠礼（再起包）并 toast；取消/失败不扣任何东西。 */
+function onRewardTap() {
+  const m = XHS.mt();
+  if (!XHS.hasReward || GIFT.pending) return;
+  GIFT.pending = true;
+  m.rewardAuthor().then(function () {
+    GIFT.pending = false;
+    GIFT.rewarded = true;
+    if (grantRewardGift()) miniToast('多谢赏赐 · 赠「再起包」与「护驾符」各一份');
+    else { giftSave(); miniToast('今日谢礼已满，明天再来'); }
+  }).catch(function (e) {
+    GIFT.pending = false;
+    const c = e && e.errCode;
+    if (c === 20002) miniToast('已取消打赏');
+    else if (c === 15404) miniToast('今日赞赏已达上限，明天再来');
+    /* 其它错误静默：不影响核心玩法 */
+  });
+}
+/* 打赏入口药丸（4 个位置共用）：仅 hasReward 且已打过赏 / 或首次可打赏时显示。
+   文案「赏」字低调、不闪烁诱导；容器外隐藏，核心入口永不依赖它。 */
+function drawRewardPill(x, y, w, h, withCtxText) {
+  if (!XHS.hasReward) return;
+  ctx.save();
+  ctx.globalAlpha = 0.78 + 0.22 * Math.sin(gt * 2.0);
+  ctx.fillStyle = 'rgba(255,215,106,0.10)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(255,215,106,0.45)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(withCtxText ? '赏 · 自愿打赏，赠再起包' : '赏 · 自愿打赏', x + w / 2, y + h / 2 + 3);
+  ctx.restore();
+  uiButtons.push({ x: x, y: y, w: w, h: h, cb: onRewardTap });
+}
+/* 死亡时消费「再起包」（v1.5.0）：仅当玩家已打赏过且有库存才可用；免费玩家永远不会走到这里 */
+function canUseRevive() { return GIFT.rewarded && GIFT.revives > 0; }
+/* 死亡瞬间自动抵扣（而不是弹窗问「要不要复活」）：
+   - 挡住本次致死碰撞、原地满状态、给 1.2s 免疫缓冲；
+   - 不扣进度、不改速度、不重置连击/成就计数、不弹付费广告；
+   - 仅已打赏过的玩家才会触发；免费玩家此函数恒 false → 走原 die() 流程，行为与 v1.4.2 完全一致。 */
+function armReviveOnDeath() {
+  if (!canUseRevive()) return false;
+  GIFT.revives--;
+  giftSave();
+  player.y = G - PLAYER_H;
+  player.vy = 0; player.onGround = true; player.support = null;
+  reviveInvuln = 1.2;   // 只免碰撞的短暂缓冲：不复用 transformT（那会提速 15%、撞碎障碍并触发变身成就）
+  shakeT = 0.15;
+  hintText = '再起包：陛下神威，再冲一次！'; hintT = 2.2; hintStory = true;
+  return true;
+}
+/* 保留旧名 useRevive 作为别名（外部/测试若引用），语义同 armReviveOnDeath */
+function useRevive() { return armReviveOnDeath(); }
+/* 打赏赠礼「护驾符」（v1.5.0）：无限模式内主动召唤一次谷大用护驾。
+   边界：
+   - 只在无限模式可用——关卡模式每幕谷大用只登场一次，且成就「无纵出者」以「护驾未消耗」为判定，
+     赠礼不得动摇成就分发（付费/赠礼不能换成就）。
+   - 已有护驾在场时不消耗（不叠加、不覆盖）。
+   - 免费玩家看不到这个入口（GIFT.guard 恒 0）。 */
+function canUseGuardCharm() {
+  return mode === 'endless' && state === 'play' && !paused && !outro && GIFT.guard > 0 && !companion;
+}
+function consumeGuardCharm() {
+  if (!canUseGuardCharm()) return false;
+  GIFT.guard--;
+  giftSave();
+  companion = { x: VW - 60, y: G - COMP_H, vy: 0, onGround: true, animT: 0, following: true };
+  hintText = '护驾符：谷大用又来了！'; hintT = 2.2; hintStory = true;
+  AudioSys.alert();
+  return true;
+}
+
+/* ============================================================
+ * v1.5.0 晒成绩 / 战报（SHARE）
+ *   入口：结算页「晒成绩 ▸」、通关页「晒本幕」、终章「晒战报」、主菜单「我的战报」。
+ *   渠道按能力分别降级：postNote（带图发笔记）→ share（站内分享面板）→
+ *   复制文案（剪贴板/文本兜底）→ 始终有「我的战报」页可看。
+ *   容器外（浏览器/GitHub Pages/bilibili toy）不渲染任何分享入口，玩法完全不受影响。
+ * ============================================================ */
+const SHARE = {
+  from: 'menu',            // gameover / clear / finale / menu
+  data: null,              // 本次战报快照（endless/level/clear/finale 共用一份结构）
+  ch: {},                  // 渠道可用性快照（this xhsDetect 后填充）
+  busy: false,             // 正在生成/上传中（防重复点击）
+  lastMsg: ''
+};
+/* 战报快照：由当前状态生成（纯函数，可测）。字段：
+   mode, li, best, clearedActs, achDone, achTotal, levelIdx, smashed, dateKey
+   注意：不含任何用户身份信息（不采集/不存储小红书昵称头像——平台合规红线） */
+function makeReportData() {
+  const ids = Object.keys(ACH);
+  let done = 0;
+  for (let i = 0; i < ids.length; i++) if (achUnlocked[ids[i]]) done++;
+  let li = 0, best = endlessBest, cleared = Math.min(8, unlockedActs);
+  let lvIdx = -1, smashed = false;
+  if (mode === 'endless') {
+    li = fmtLi(dist);
+  } else if (mode === 'level') {
+    lvIdx = levelIndex;
+    li = 0;
+  }
+  // 终章：finale 态通过 startLevel(7) 进入，mode==='level' && levelIndex===7
+  if (mode === 'level' && levelIndex === 7) { smashed = !!finaleSmashed; cleared = Math.max(cleared, 8); }
+  return {
+    mode: mode, li: li, best: best, cleared: cleared,
+    achDone: done, achTotal: ids.length, levelIdx: lvIdx, smashed: smashed,
+    dateKey: todayKey()
+  };
+}
+/* 战报标题/副题文案（纯函数，可测） */
+function reportTitle(d) {
+  if (!d) return '居庸关';
+  if (d.mode === 'endless') return (d.li >= d.best && d.best > 0 && d.li === d.best) ? '新纪录 · ' + d.best + ' 里' : '奔袭 ' + d.li + ' 里';
+  if (d.levelIdx === 7) return d.smashed ? '出关 · 撞碎关门' : '出关 · 应州大捷';
+  if (d.levelIdx >= 0) return '第 ' + (d.levelIdx + 1) + ' 幕 · 完';
+  return '居庸关';
+}
+function reportBody(d) {
+  if (!d) return '';
+  const L = [];
+  if (d.levelIdx >= 0) L.push('第 ' + (d.levelIdx + 1) + ' / 8 幕');
+  L.push('已解锁 ' + d.cleared + ' / 8 幕');
+  L.push('成就 ' + d.achDone + ' / ' + d.achTotal);
+  if (d.best > 0) L.push('最远 ' + d.best + ' 里');
+  L.push('正德十二年 · 逃');
+  return L.join(' · ');
+}
+/* 生成战报海报（Canvas 2D，竖屏 3:4，供 postNote / share / 存相册）：
+   返回 dataURL（png）或 null（画布不可用）。不依赖任何外部资源，字体用系统 sans-serif。 */
+function makeReportPoster(d) {
+  try {
+    const W = 360, H = 480;
+    let cv = null;
+    if (typeof document !== 'undefined' && document.createElement) {
+      cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+    }
+    if (!cv || !cv.getContext) return null;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+    // 背景（暗金墨绿）
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1a1410'); bg.addColorStop(1, '#241a12');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // 边框
+    g.strokeStyle = '#c9a53e'; g.lineWidth = 2; g.strokeRect(10, 10, W - 20, H - 20);
+    // 顶标
+    g.fillStyle = '#c9a53e'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center';
+    g.fillText('正德十二年 · 逃', W / 2, 44);
+    // 主标题
+    g.fillStyle = '#ffd76a'; g.font = 'bold 30px sans-serif';
+    g.fillText(reportTitle(d), W / 2, 90);
+    // 主体数据
+    g.fillStyle = '#e8e4d8'; g.font = '15px sans-serif';
+    const lines = reportBody(d).split(' · ');
+    let yy = 140;
+    for (let i = 0; i < lines.length; i++) { g.fillText(lines[i], W / 2, yy); yy += 26; }
+    // 分隔线
+    g.strokeStyle = 'rgba(201,165,62,0.5)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(40, 232); g.lineTo(W - 40, 232); g.stroke();
+    // 史料引文
+    g.fillStyle = '#b8a878'; g.font = '11px sans-serif';
+    g.fillText('「钦闻，追之，已不及。」', W / 2, 268);
+    g.fillText('——《明史 · 张钦传》', W / 2, 286);
+    // 成就进度条
+    const done = d.achDone, tot = d.achTotal || 14;
+    const bw = 250, bx = (W - bw) / 2, by = 330;
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(bx, by, bw, 12);
+    g.fillStyle = '#ffd76a'; g.fillRect(bx, by, bw * Math.min(1, done / tot), 12);
+    g.strokeStyle = '#c9a53e'; g.lineWidth = 1; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, 11);
+    g.fillStyle = '#9fe8b8'; g.font = 'bold 12px sans-serif';
+    g.fillText('功名簿 ' + done + ' / ' + tot, W / 2, by + 32);
+    // 底部落款
+    g.fillStyle = '#8a86a0'; g.font = '10px sans-serif';
+    g.fillText('《朱厚照出居庸关》 · 免费跑酷 · 无广告', W / 2, H - 34);
+    return cv.toDataURL('image/png');
+  } catch (e) { return null; }
+}
+/* 文案兜底（无 postNote/share 时也能「晒」）：可用于复制到剪贴板或用户手动发笔记 */
+function reportText(d) {
+  if (!d) return '';
+  const t = reportTitle(d);
+  const b = reportBody(d);
+  const hist = (d.mode === 'level' && d.levelIdx === 7 && d.smashed) ? '大将军印一印拍碎居庸关关门。' : '';
+  return '「' + t + '」' + b + '。' + hist + '——《朱厚照出居庸关·逃》免费跑酷';
+}
+/* 渠道可用性（能力探测后的静态快照；容器外全部 false） */
+function shareChannels() {
+  return { postNote: XHS.hasPostNote, share: XHS.hasShare, saveAlbum: XHS.hasSaveAlbum, tempFile: XHS.hasTempFile };
+}
+function openShare(from) {
+  if (!XHS.hasPostNote && !XHS.hasShare) { miniToast('当前环境暂不支持分享'); return; }
+  SHARE.from = from || 'menu';
+  SHARE.data = makeReportData();
+  SHARE.busy = false; SHARE.lastMsg = '';
+  state = 'share';
+}
+/* 关闭分享卷 → 回到来源态（share 是一个「卷」，不改变当前玩法状态；关闭后恢复原状态） */
+function closeShare() {
+  state = (SHARE.from === 'gameover' || SHARE.from === 'clear' || SHARE.from === 'finale') ? SHARE.from : 'menu';
+}
+/* 分享动作 1：带图发小红书笔记（postNote）——1 张海报；mentionAuthor 需 9.62+，低版本省略该字段 */
+function shareToNote() {
+  if (!XHS.hasPostNote || SHARE.busy) return;
+  const m = XHS.mt();
+  const d = SHARE.data || makeReportData();
+  const poster = makeReportPoster(d);
+  if (!poster) { miniToast('海报生成失败，请稍后再试'); return; }
+  SHARE.busy = true;
+  const args = {
+    title: ('《朱厚照出居庸关》' + reportTitle(d)).slice(0, 20),
+    content: (reportText(d) + '\n\n#朱厚照出居庸关 #居庸关 #历史向游戏').slice(0, 1000),
+    pageType: 'photo_publish',
+    mediaInfo: { image_resources: [{ url: poster }] }
+  };
+  if (XHS.bv === 0 || XHS.bv >= 9620) args.mentionAuthor = 'template2';
+  m.postNote(args).then(function () {
+    SHARE.busy = false;
+    miniToast('已打开笔记发布页，可继续编辑后发布');
+  }).catch(function (e) {
+    SHARE.busy = false;
+    const c = e && e.errCode;
+    if (c === 15501) miniToast('图片格式不被支持，已隐藏发笔记入口');
+    else miniToast('发笔记暂不可用，可改用分享');
+  });
+}
+/* 分享动作 2：站内分享面板（share，仅全屏容器；每天每工具 10 次频控，15503 达上限） */
+function shareToPanel() {
+  if (!XHS.hasShare || SHARE.busy) return;
+  const m = XHS.mt();
+  const d = SHARE.data || makeReportData();
+  const poster = makeReportPoster(d);
+  if (!poster) { miniToast('海报生成失败，请稍后再试'); return; }
+  SHARE.busy = true;
+  m.share({ type: 'image', image_resource: poster }).then(function () {
+    SHARE.busy = false;
+    miniToast('分享面板已打开');
+  }).catch(function (e) {
+    SHARE.busy = false;
+    const c = e && e.errCode;
+    if (c === 15503) miniToast('今日分享次数已达上限');
+    else if (c === 15502) miniToast('请在游戏内全屏时分享');
+    else miniToast('分享暂不可用');
+  });
+}
+/* 分享动作 3：保存到相册（saveImageToPhotosAlbum） */
+function savePosterToAlbum() {
+  if (!XHS.hasSaveAlbum || SHARE.busy) return;
+  const m = XHS.mt();
+  const d = SHARE.data || makeReportData();
+  const poster = makeReportPoster(d);
+  if (!poster) { miniToast('海报生成失败，请稍后再试'); return; }
+  SHARE.busy = true;
+  m.saveImageToPhotosAlbum({ filePath: poster }).then(function () {
+    SHARE.busy = false;
+    miniToast('已保存到相册');
+  }).catch(function () {
+    SHARE.busy = false;
+    miniToast('保存失败，请检查相册权限');
+  });
+}
+/* 复制文案（容器外/旧客户端兜底）：写剪贴板；失败则提示可手动复制到笔记 */
+function copyReportText() {
+  const d = SHARE.data || makeReportData();
+  const t = reportText(d);
+  SHARE.lastMsg = t;
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function () { miniToast('已复制战报文案'); }).catch(function () { miniToast('请手动复制下方文案'); });
+  } else {
+    miniToast('请手动复制下方文案');
+  }
+}
+
+/* v1.5.0 我的战报页（功名簿内 tab）：展示成绩 + 分享入口，免费玩家也能看 */
+let achTab = 'ach';               // 'ach' | 'report' | 'share'
+function openReportTab() { menuPage = 'ach'; achTab = 'report'; achScroll = 0; }
+function openShareTab() { menuPage = 'ach'; achTab = 'share'; achScroll = 0; }
 
 function toMenu() { paused = false; menuPage = 'main'; state = 'menu'; }
 
@@ -1187,11 +1489,20 @@ window.addEventListener('keydown', function (e) {
   if (e.code === 'KeyP' || e.code === 'Escape') {
     e.preventDefault();
     if (e.code === 'Escape' && state === 'rank') { closeRank(); return; }   // 万里榜：Esc 返回
+    if (e.code === 'Escape' && state === 'share') { closeShare(); return; } // v1.5.0 晒成绩卷：Esc 关闭
     togglePause();
     return;
   }
   /* 功名簿页：方向键 / PgUp·PgDn 滚动（v1.4.0-wip2.2 横屏补左右键） */
   if (state === 'menu' && menuPage === 'ach') {
+    if (achTab !== 'ach') {
+      if (e.code === 'Escape') { if (achTab === 'share') achTab = 'report'; else { achTab = 'ach'; achScroll = 0; } e.preventDefault(); return; }
+      if (e.code === 'ArrowDown' || e.code === 'PageDown') { e.preventDefault(); achScroll += e.code === 'PageDown' ? 120 : 36; return; }
+      if (e.code === 'ArrowUp' || e.code === 'PageUp') { e.preventDefault(); achScroll -= e.code === 'PageUp' ? 120 : 36; return; }
+      if (e.code === 'ArrowRight') { e.preventDefault(); achScroll += 36; return; }
+      if (e.code === 'ArrowLeft') { e.preventDefault(); achScroll -= 36; return; }
+      return;
+    }
     if (e.code === 'ArrowDown' || e.code === 'PageDown') { e.preventDefault(); achScroll += e.code === 'PageDown' ? 120 : 36; return; }
     if (e.code === 'ArrowUp' || e.code === 'PageUp') { e.preventDefault(); achScroll -= e.code === 'PageUp' ? 120 : 36; return; }
     if (e.code === 'ArrowRight') { e.preventDefault(); achScroll += 36; return; }
@@ -1530,6 +1841,7 @@ function updatePlay(dt) {
     transformT -= dt;
     if (transformT <= 0) { transformT = 0; player.form = 'zhuhouzhao'; }
   }
+  if (reviveInvuln > 0) reviveInvuln -= dt;
   if (hintT > 0) hintT -= dt;
 
   dist += speed * dt;
@@ -1730,6 +2042,12 @@ function updatePlay(dt) {
       ? { x: o.x + 2, y: G - qjOpening(o) - QJ.leaf + 2, w: QJ.w - 4, h: QJ.leaf - 4 }
       : { x: o.x + 3, y: oy + 3, w: d.w - 6, h: d.h - 6 };
     if (rectsOverlap(pr, obox)) {
+      if (reviveInvuln > 0) {
+        /* 再起包免疫窗：障碍照常穿过不判死，也不触发任何「以碰撞为条件」的成就（避免赠礼换成就） */
+        if (o.achShan) o.achShan = false;
+        if (o.achSkip) o.achSkip = false;
+        continue;
+      }
       if (o.type === 'zhangqin' && o.shaken) {
         /* 被甩的张钦：漂离途中不再参与任何碰撞（玩家从他身边跑过） */
       } else if (transformT > 0) {
@@ -1772,6 +2090,11 @@ function updatePlay(dt) {
         shakeT = 0.2;
         companion = null;
         hintText = '谷大用挡下了这一击：「奴婢……告退！」'; hintT = 2.5; hintStory = true;
+      } else if (armReviveOnDeath()) {
+        /* v1.5.0 再起包：已打赏玩家的赠礼，同一局内替陛下挡下一次致死碰撞（不消耗进度、无广告参与） */
+        o.dead = true;
+        if (o.achShan) o.achShan = false;      // 赠礼代挡的碰撞不计入「闪身步」判定，与护驾同口径
+        if (o.achSkip) o.achSkip = false;
       } else {
         die();
         return;
@@ -1786,6 +2109,10 @@ function updatePlay(dt) {
     if (pj.warn > 0) continue;                          // 朱渍影显影期不判定（读位时间）
     /* wip2.6 批注碰撞盒四边内缩 2px（卷轴仅 20px 宽，1px 视觉重叠不判死） */
     if (!rectsOverlap(pr, { x: pj.x + 2, y: pj.y + 2, w: pj.w - 4, h: pj.h - 4 })) continue;
+    if (reviveInvuln > 0) {
+      /* 再起包免疫窗：批注照常掠过不判死、也不消耗第二包（与障碍同口径） */
+      continue;
+    }
     if (transformT > 0) {
       /* 变身朱寿：批注被撞散，但讲席照常——以臣名君，变身只免这一下、结束不了这堂课 */
       projectiles.splice(pi3, 1);
@@ -1808,6 +2135,7 @@ function updatePlay(dt) {
       hintText = '谷大用挡下批注：「阁老息怒，陛下这就听讲！」'; hintT = 2.5; hintStory = true;
       continue;
     }
+    if (armReviveOnDeath()) { projectiles.splice(pi3, 1); shakeT = 0.15; continue; }
     die();
     return;
   }
@@ -2840,6 +3168,18 @@ function drawHUD() {
     ctx.fillStyle = '#9a9ab0';
     ctx.font = '9px sans-serif';
     ctx.fillText('最远 ' + endlessBest + ' 里', 14, hy + 21);
+    /* v1.5.0 护驾符入口（仅已打赏且库存 > 0）：放 HUD 右侧，不遮挡暂停键与进度条；免费玩家不渲染 */
+    if (canUseGuardCharm()) {
+      const gy = hy + (portrait ? 28 : 30);   // 避开右上角「威武大将军」计时条（y8..28）与暂停键
+      ctx.fillStyle = 'rgba(20,24,34,0.82)';
+      ctx.fillRect(VW - 92, gy, 84, 22);
+      ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1;
+      ctx.strokeRect(VW - 91.5, gy + 0.5, 83, 21);
+      ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('护驾符 ' + GIFT.guard + ' ▸ 用', VW - 50, gy + 14);
+      ctx.textAlign = 'left';
+      uiButtons.push({ x: VW - 92, y: gy, w: 84, h: 22, cb: consumeGuardCharm });
+    }
   }
   if (transformT > 0) {
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -2963,6 +3303,9 @@ function drawClearOverlay() {
   ctx.font = '11px sans-serif';
   wrapText(lv.after, VW / 2, portrait ? 150 : 92, VW - 40, 18);
   button(VW / 2 - 70, VH - 64, 140, 26, '下一幕 ▶', nextLevel, true);
+  /* v1.5.0 通关页晒本幕：不抢「下一幕」主按钮的权重——横屏放左侧同基线，竖屏空间窄放下方一行 */
+  if (portrait) sharePill(VW / 2 - 90, VH - 32, 180, 24, '晒本幕 ▸', function () { openShare('clear'); });
+  else sharePill(VW / 2 - 150, VH - 64, 70, 26, '晒本幕', function () { openShare('clear'); });
 }
 /* ---------- v1.4.0-wip4 万里榜页面（设计稿 v3.2.1 规格） ---------- */
 function drawRankTab(x, y, w, h, label, key) {
@@ -3106,7 +3449,16 @@ function drawGameOverOverlay() {
   }
   button(VW / 2 - 120, yBtn, 110, 26, mode === 'level' ? '重试本幕' : '再来一次', retry, true);
   button(VW / 2 + 10, yBtn, 110, 26, '回到主页', toMenu, false);
-  if (mode === 'endless') drawGameoverXhsEntries();   // v1.4.0-wip4 万里榜 + 关注（仅无限模式）
+  if (mode === 'endless') drawGameoverXhsEntries();   // v1.4.0-wip4 万里榜 + v1.5.0 晒成绩（仅无限模式）
+  /* v1.5.0 关卡模式结算：无万里榜，只给「晒本幕」入口（容器外隐藏） */
+  if (mode === 'level') sharePill(VW / 2 - 90, portrait ? 276 : 182, 180, 22, '晒本幕 ▸', function () { openShare('gameover'); });
+  /* v1.5.0 结算页底部只展示赠礼余量（无付费墙按钮、无广告复活） */
+  const yGift = portrait ? 336 : 240;
+  if (GIFT.rewarded) {
+    ctx.fillStyle = '#8a86a0'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('再起包 ' + GIFT.revives + ' · 护驾符 ' + GIFT.guard, VW / 2, yGift);
+  }
+  drawRewardPill(VW / 2 - 80, yGift + (portrait ? 12 : 10), 160, 20, false);
   drawMiniToast();
 }
 function drawCryingZhangqin(x, y) {
@@ -3201,12 +3553,13 @@ function drawFinale() {
     ctx.textAlign = 'center';
     ctx.fillText('「是役也，斩虏首十六级。」——《明武宗实录》', VW / 2, portrait ? 364 : 170);
   }
-  if (finaleT > 11) drawFollowSeal();   // v1.4.0-wip4 关注落款（引文与按钮行之间）
   if (finaleT > 9) {
     const yBtn = portrait ? VH - 70 : VH - 52;
     button(VW / 2 - 120, yBtn, 110, 26, '再看一遍演出', function () { startLevel(levelIndex); }, false);
     button(VW / 2 + 10, yBtn, 110, 26, '返回主页', toMenu, true);
   }
+  /* v1.5.0 终章晒战报（v1.4.0 关注落款随接口下线移除）：低权重药丸，放按钮行上方 */
+  if (finaleT > 9) sharePill(VW / 2 - 90, portrait ? VH - 104 : VH - 84, 180, 22, '晒战报 ▸', function () { openShare('finale'); });
 }
 /* wip3.6 加载页（纯代码绘制，不依赖任何素材——占位即本页）：进度条走完才放行进主菜单 */
 function drawBoot() {
@@ -3244,15 +3597,19 @@ function drawMenu() {
   ctx.fillText('一场说走就走的出走 · 八幕完整篇章', VW / 2, portrait ? 184 : 88);
   button(VW / 2 - 90, portrait ? 224 : 108, 180, 30, '出关记 · 八幕选关', function () { menuPage = 'levels'; }, true);
   button(VW / 2 - 90, portrait ? 262 : 146, 180, 30, '居庸关 · 无限跑酷', startEndless, false);
-  /* v1.4.0 功名簿：成就展示页入口 */
-  button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 成就', function () { menuPage = 'ach'; achScroll = 0; }, false);
-  button(VW / 2 - 90, portrait ? 334 : 216, 180, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
+  /* v1.4.0 功名簿：成就展示页入口（v1.5.0 起含「我的战报 / 晒成绩」页） */
+  button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 我的战报', function () { menuPage = 'ach'; achTab = 'ach'; achScroll = 0; }, false);
+  button(VW / 2 - 90, portrait ? 334 : 214, 180, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#8a86a0';
   ctx.font = '9px sans-serif';
-  ctx.fillText('史料：《明史 · 张钦传》《明史 · 武宗本纪》《明武宗实录》', VW / 2, portrait ? 384 : 252);
+  ctx.fillText('史料：《明史 · 张钦传》《明史 · 武宗本纪》《明武宗实录》', VW / 2, portrait ? 380 : 248);
   ctx.fillStyle = '#6a6680';
-  ctx.fillText('点按或空格跳跃 · 拾取大将军印可变身朱寿', VW / 2, portrait ? 404 : 264);
-  drawFollowMenu();   // v1.4.0-wip4 关注作者（仅容器内渲染；设计稿 v3.2）
+  ctx.fillText('点按或空格跳跃 · 拾取大将军印可变身朱寿', VW / 2, portrait ? 400 : 262);
+  /* 透明承诺 + 容器内自愿打赏（9.53.3+ 才有；免费玩家不点也没有任何损失——无付费墙） */
+  ctx.fillStyle = '#5f6b5f';
+  ctx.font = '9px sans-serif';
+  ctx.fillText('永久免费 · 无广告', VW / 2, portrait ? 424 : 276);
+  drawRewardPill(VW / 2 - 70, portrait ? 438 : VH - 22, 140, 16, false);
   drawMiniToast();
 }
 
@@ -3306,6 +3663,9 @@ function drawLevelSelect() {
    响应式双布局（wip1.1）：桌面横屏三列并排（480×270 竖向稀缺，横向摊开不再挤压）；
    移动竖屏单列分行。卡内固定「名 / 简 / 述 / 状态」四行轨道，杜绝文字叠印 */
 function drawAchPage() {
+  /* v1.5.0 功名簿三页：成就（idle）/ 我的战报（report，成绩展示区）/ 晒成绩（share，渠道面板） */
+  if (achTab === 'report') { drawReportTab(); return; }
+  if (achTab === 'share') { drawShareSheet(true); return; }
   drawBackground(MENU_BG);
   ctx.fillStyle = 'rgba(8,10,18,0.55)';
   ctx.fillRect(0, 0, VW, VH);
@@ -3319,6 +3679,8 @@ function drawAchPage() {
   ctx.fillStyle = '#8a86a0';
   ctx.font = '9px sans-serif';
   ctx.fillText('已解锁 ' + done + ' / ' + ids.length, VW / 2, portrait ? 84 : 50);
+  /* v1.5.0 我的战报入口：与成就页并列，任何玩家都能看 */
+  button(VW / 2 - 62, portrait ? 96 : 58, 124, 20, '我的战报 / 晒成绩 ▸', function () { achTab = 'report'; achScroll = 0; }, false);
   /* v1.4.0-wip2.2 双朝向布局：竖屏单列纵滚（拇指上下）；横屏单行横滚——
      宽屏横向空间天然富余，卡片排成一行从右往左滚，第二行不再被返回键截断 */
   const n = ids.length;
@@ -3389,6 +3751,88 @@ function drawAchPage() {
   button(VW / 2 - 70, btnY, 140, 28, '◀ 返回', function () { menuPage = 'main'; }, false);
 }
 
+/* ---------- v1.5.0 我的战报 / 晒成绩（成绩展示区 + 渠道面板） ---------- */
+function drawReportTab() {
+  drawBackground(MENU_BG);
+  ctx.fillStyle = 'rgba(8,10,18,0.6)';
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText('我的战报', VW / 2, portrait ? 56 : 32);
+  const d = makeReportData();
+  ctx.fillStyle = '#b8b4c8';
+  ctx.font = '9px sans-serif';
+  ctx.fillText('免费游戏 · 无广告 · 自愿打赏', VW / 2, portrait ? 76 : 48);
+  /* 数据卡：两列 */
+  const rows = [
+    ['已解锁幕数', d.cleared + ' / 8'],
+    ['功名簿', d.achDone + ' / ' + d.achTotal],
+    ['无限最远', d.best + ' 里'],
+    ['本局奔袭', d.mode === 'endless' ? (d.li + ' 里') : (d.mode === 'level' ? ('第 ' + (d.levelIdx + 1) + ' 幕') : '—')]
+  ];
+  const cw = portrait ? 210 : 300, cx = VW / 2 - cw / 2;
+  const y0 = portrait ? 100 : 66, rh = portrait ? 34 : 26;
+  for (let i = 0; i < rows.length; i++) {
+    const y = y0 + i * rh;
+    ctx.fillStyle = 'rgba(20,24,34,0.8)';
+    ctx.fillRect(cx, y, cw, rh - 4);
+    ctx.strokeStyle = '#4a4658'; ctx.lineWidth = 1;
+    ctx.strokeRect(cx + 0.5, y + 0.5, cw - 1, rh - 5);
+    ctx.fillStyle = '#8a86a0'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(rows[i][0], cx + 10, y + rh - 14);
+    ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(rows[i][1], cx + cw - 10, y + rh - 13);
+    ctx.textAlign = 'center';
+  }
+  const by = y0 + rows.length * rh + (portrait ? 14 : 10);
+  button(VW / 2 - 90, by, 180, 26, '晒成绩 / 发笔记 ▸', function () { achTab = 'share'; }, true);
+  button(VW / 2 - 90, by + 34, 180, 24, '成就列表', function () { achTab = 'ach'; achScroll = 0; }, false);
+  button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { menuPage = 'main'; }, false);
+  drawMiniToast();
+}
+/* 分享渠道面板（state==='share'，或功名簿里 achTab==='share'）：
+   - 仅列出当前能力可用的渠道；容器外整块隐藏提示
+   - 任何渠道失败都不改变玩法状态、不阻塞返回 */
+function drawShareSheet(inMenu) {
+  if (!inMenu) { drawBackground(MENU_BG); ctx.fillStyle = 'rgba(8,10,18,0.72)'; ctx.fillRect(0, 0, VW, VH); }
+  else { ctx.fillStyle = 'rgba(8,10,18,0.82)'; ctx.fillRect(0, 0, VW, VH); }
+  const d = SHARE.data || makeReportData();
+  const ch = shareChannels();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText('晒成绩', VW / 2, portrait ? 56 : 34);
+  ctx.fillStyle = '#e8e4d8';
+  ctx.font = '11px sans-serif';
+  ctx.fillText(reportTitle(d), VW / 2, portrait ? 82 : 58);
+  ctx.fillStyle = '#8a86a0';
+  ctx.font = '9px sans-serif';
+  ctx.fillText(reportBody(d), VW / 2, portrait ? 100 : 74);
+  /* 渠道：按能力探测结果动态渲染，未开通的显示为灰字说明而不是消失（让玩家知道是什么） */
+  let y = portrait ? 132 : 100;
+  const bw = 220, bx = VW / 2 - bw / 2, bh = portrait ? 27 : 26, gap = portrait ? 6 : 8;
+  if (ch.postNote) { button(bx, y, bw, bh, '发小红书笔记（带战报图）', shareToNote, true); y += bh + gap; }
+  if (ch.share) { button(bx, y, bw, bh, '分享给好友（站内面板）', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
+  if (ch.saveAlbum) { button(bx, y, bw, bh, '保存战报图到相册', savePosterToAlbum, false); y += bh + gap; }
+  button(bx, y, bw, bh, '复制战报文案', copyReportText, false); y += bh + gap + 4;
+  if (!ch.postNote && !ch.share) {
+    ctx.fillStyle = '#8a86a0'; ctx.font = '9px sans-serif';
+    ctx.fillText('当前环境暂不支持站内分享，可先复制文案', VW / 2, y); y += 16;
+  }
+  /* 战报文案预览（可手动复制）：最多两行；竖屏渠道多 1 条时上移压缩，给预览与返回键留空 */
+  const pvH = portrait ? (y > 250 ? 32 : 44) : 44;
+  ctx.fillStyle = 'rgba(12,14,22,0.8)';
+  ctx.fillRect(bx, y, bw, pvH);
+  ctx.strokeStyle = '#4a4658'; ctx.lineWidth = 1;
+  ctx.strokeRect(bx + 0.5, y + 0.5, bw - 1, pvH - 1);
+  ctx.fillStyle = '#b8b4c8'; ctx.font = '9px sans-serif';
+  wrapText(reportText(d), VW / 2, y + 14, bw - 16, 11);
+  if (inMenu) button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { achTab = 'report'; }, false);
+  else button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', closeShare, false);
+  drawMiniToast();
+}
+
 /* ---------- 总渲染 ---------- */
 function render() {
   uiButtons.length = 0;
@@ -3402,6 +3846,7 @@ function render() {
     return;
   }
   if (state === 'rank') { drawRankBoard(); return; }   // v1.4.0-wip4 万里榜页面
+  if (state === 'share') { drawShareSheet(); return; }  // v1.5.0 晒成绩 / 战报分享卷
   const bg = mode === 'level' ? LEVELS[levelIndex] : ENDLESS;
   ctx.save();
   if (shakeT > 0) ctx.translate(Math.floor(Math.random() * 8 - 4), Math.floor(Math.random() * 8 - 4));
@@ -3607,8 +4052,13 @@ function frame(now) {
 /* ---------- 启动 ---------- */
 Sprites.load();
 resetRun();
-xhsDetect();          // v1.4.0-wip4 小红书端能力探测（容器外 / 旧客户端 = 全部降级隐藏）
-refreshFollow(true);  // 关注状态首查
+xhsDetect();          // v1.5.0 小红书端能力探测：榜单/赞赏/分享/发笔记/存相册（容器外=全降级隐藏）
+/* v1.5.0 赞赏挽留：已开通赞赏能力时，允许用户点关闭容器时由客户端拉起赞赏挽留（不改变任何玩法） */
+(function initCloseRetention() {
+  if (!XHS.hasRetention) return;
+  const m = XHS.mt();
+  try { m.setCloseRetentionEnabled({ enabled: true }); } catch (e) {}
+})();
 /* wip3.6 超时兜底：个别素材挂起时不无限等加载页（8s 强制放行，晚到的图随 onload 自行补位，缺失者走占位绘制） */
 setTimeout(function () {
   if (!Sprites.ready) {
