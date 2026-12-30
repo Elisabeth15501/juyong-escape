@@ -404,11 +404,11 @@ test('D3 makeReportPoster：正常返回 dataURL 字符串；无 canvas 时安�
   assert.strictEqual(T2.makeReportPoster({ mode: 'endless', li: 5, best: 9, cleared: 2, achDone: 1, achTotal: 14, levelIdx: -1, smashed: false }), null);
 });
 
-test('D4 reportText：含标题/正文/无广告承诺', function () {
+test('D4 reportText：含成绩、不含宣传语', function () {
   const { T } = loadGame({ xhs: null });
   const t = T.reportText({ mode: 'endless', li: 5, best: 9, cleared: 2, achDone: 1, achTotal: 14, levelIdx: -1, smashed: false });
   assert.ok(t.indexOf('奔袭 5 里') >= 0);
-  assert.ok(t.indexOf('免费跑酷') >= 0);
+  assert.ok(!/免费|无广告|自愿打赏/.test(t));
 });
 
 console.log('\n=== E. 分享渠道与状态往返 ===');

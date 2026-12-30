@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
- * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.1）
+ * 《朱厚照出居庸关》 像素跑酷 · juyong_escape（v1.5.2）
  * ------------------------------------------------------------
  * v1.5.0：变现与分享（不改任何物理/刷怪/碰撞/关卡参数，纯增量）——
  *   · 全渠道永久免费、无广告、无付费墙（红线写进 MONETIZE 常量并由测试守卫）：
@@ -1030,7 +1030,7 @@ function drawGameoverXhsEntries() {
 }
 /* 通用分享药丸（v1.5.0）：结算页 / 通关页共用；主色暗金描边、不抢「再来一次」的视觉权重 */
 function sharePill(x, y, w, h, label, cb) {
-  if (!XHS.hasShare && !XHS.hasPostNote) return;   // 容器外 / 旧客户端：晒成绩入口整体隐藏（核心玩法不受影响）
+  if (!canShareScores()) return;   // 容器外 / 旧客户端：晒成绩入口整体隐藏（核心玩法不受影响）
   ctx.fillStyle = 'rgba(20,24,34,0.85)';
   ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 1;
@@ -1123,7 +1123,7 @@ function onRewardTap() {
   }).catch(function (e) {
     GIFT.pending = false;
     const c = e && e.errCode;
-    if (c === 20002) miniToast('已取消打赏');
+    if (c === 20002) miniToast('操作已取消');
     else if (c === 15404) miniToast('今日赞赏已达上限，明天再来');
     /* 其它错误静默：不影响核心玩法 */
   });
@@ -1137,7 +1137,7 @@ function drawRewardPill(x, y, w, h, withCtxText) {
   ctx.fillStyle = 'rgba(255,215,106,0.10)'; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = 'rgba(255,215,106,0.45)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(withCtxText ? '赏 · 自愿打赏，赠再起包' : '赏 · 自愿打赏', x + w / 2, y + h / 2 + 3);
+  ctx.fillText('赞赏作者', x + w / 2, y + h / 2 + 3);
   ctx.restore();
   uiButtons.push({ x: x, y: y, w: w, h: h, cb: onRewardTap });
 }
@@ -1281,7 +1281,7 @@ function makeReportPoster(d) {
     g.fillText('功名簿 ' + done + ' / ' + tot, W / 2, by + 32);
     // 底部落款
     g.fillStyle = '#8a86a0'; g.font = '10px sans-serif';
-    g.fillText('《朱厚照出居庸关》 · 免费跑酷 · 无广告', W / 2, H - 34);
+    g.fillText('《朱厚照出居庸关·逃》', W / 2, H - 34);
     return cv.toDataURL('image/png');
   } catch (e) { return null; }
 }
@@ -1291,14 +1291,18 @@ function reportText(d) {
   const t = reportTitle(d);
   const b = reportBody(d);
   const hist = (d.mode === 'level' && d.levelIdx === 7 && d.smashed) ? '大将军印一印拍碎居庸关关门。' : '';
-  return '「' + t + '」' + b + '。' + hist + '——《朱厚照出居庸关·逃》免费跑酷';
+  return '「' + t + '」' + b + '。' + hist + '——《朱厚照出居庸关·逃》';
 }
 /* 渠道可用性（能力探测后的静态快照；容器外全部 false） */
+function canShareScores() {
+  const host = window.location && window.location.hostname || '';
+  return !/(^|\.)github\.io$/i.test(host) && !!XHS.mt() && (XHS.hasPostNote || XHS.hasShare);
+}
 function shareChannels() {
   return { postNote: XHS.hasPostNote, share: XHS.hasShare, saveAlbum: XHS.hasSaveAlbum, tempFile: XHS.hasTempFile };
 }
 function openShare(from) {
-  if (!XHS.hasPostNote && !XHS.hasShare) { miniToast('当前环境暂不支持分享'); return; }
+  if (!canShareScores()) { miniToast('当前环境暂不支持分享'); return; }
   SHARE.from = from || 'menu';
   SHARE.data = makeReportData();
   SHARE.busy = false; SHARE.lastMsg = '';
@@ -1310,6 +1314,7 @@ function closeShare() {
 }
 /* 分享动作 1：带图发小红书笔记（postNote）——1 张海报；mentionAuthor 需 9.62+，低版本省略该字段 */
 function shareToNote() {
+  if (!canShareScores()) return;
   if (!XHS.hasPostNote || SHARE.busy) return;
   const m = XHS.mt();
   const d = SHARE.data || makeReportData();
@@ -1335,6 +1340,7 @@ function shareToNote() {
 }
 /* 分享动作 2：站内分享面板（share，仅全屏容器；每天每工具 10 次频控，15503 达上限） */
 function shareToPanel() {
+  if (!canShareScores()) return;
   if (!XHS.hasShare || SHARE.busy) return;
   const m = XHS.mt();
   const d = SHARE.data || makeReportData();
@@ -1354,6 +1360,7 @@ function shareToPanel() {
 }
 /* 分享动作 3：保存到相册（saveImageToPhotosAlbum） */
 function savePosterToAlbum() {
+  if (!canShareScores()) return;
   if (!XHS.hasSaveAlbum || SHARE.busy) return;
   const m = XHS.mt();
   const d = SHARE.data || makeReportData();
@@ -1370,6 +1377,7 @@ function savePosterToAlbum() {
 }
 /* 复制文案（容器外/旧客户端兜底）：写剪贴板；失败则提示可手动复制到笔记 */
 function copyReportText() {
+  if (!canShareScores()) return;
   const d = SHARE.data || makeReportData();
   const t = reportText(d);
   SHARE.lastMsg = t;
@@ -1383,7 +1391,7 @@ function copyReportText() {
 /* v1.5.0 我的战报页（功名簿内 tab）：展示成绩 + 分享入口，免费玩家也能看 */
 let achTab = 'ach';               // 'ach' | 'report' | 'share'
 function openReportTab() { menuPage = 'ach'; achTab = 'report'; achScroll = 0; }
-function openShareTab() { menuPage = 'ach'; achTab = 'share'; achScroll = 0; }
+function openShareTab() { if (!canShareScores()) return; SHARE.data = makeReportData(); menuPage = 'ach'; achTab = 'share'; achScroll = 0; }
 
 function toMenu() { paused = false; menuPage = 'main'; state = 'menu'; }
 
@@ -3599,7 +3607,7 @@ function drawMenu() {
   button(VW / 2 - 90, portrait ? 224 : 108, 180, 30, '出关记 · 八幕选关', function () { menuPage = 'levels'; }, true);
   button(VW / 2 - 90, portrait ? 262 : 146, 180, 30, '居庸关 · 无限跑酷', startEndless, false);
   /* v1.4.0 功名簿：成就展示页入口（v1.5.0 起含「我的战报 / 晒成绩」页） */
-  button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 我的战报', function () { menuPage = 'ach'; achTab = 'ach'; achScroll = 0; }, false);
+  button(VW / 2 - 90, portrait ? 300 : 184, 180, 24, '功名簿 · 成就', function () { menuPage = 'ach'; achTab = 'ach'; achScroll = 0; }, false);
   button(VW / 2 + 2, portrait ? 334 : 214, 88, 22, '游戏操作指示', function () { window.openGameLegend(); }, false);
   button(VW / 2 - 90, portrait ? 334 : 214, 88, 22, '教学播报：' + (hintsOn ? '开' : '关'), toggleHints, false);
   ctx.fillStyle = '#8a86a0';
@@ -3610,7 +3618,6 @@ function drawMenu() {
   /* 透明承诺 + 容器内自愿打赏（9.53.3+ 才有；免费玩家不点也没有任何损失——无付费墙） */
   ctx.fillStyle = '#5f6b5f';
   ctx.font = '9px sans-serif';
-  ctx.fillText('永久免费 · 无广告', VW / 2, portrait ? 424 : 276);
   drawRewardPill(VW / 2 - 70, portrait ? 438 : VH - 22, 140, 16, false);
   drawMiniToast();
 }
@@ -3682,7 +3689,6 @@ function drawAchPage() {
   ctx.font = '9px sans-serif';
   ctx.fillText('已解锁 ' + done + ' / ' + ids.length, VW / 2, portrait ? 84 : 50);
   /* v1.5.0 我的战报入口：与成就页并列，任何玩家都能看 */
-  button(VW / 2 - 62, portrait ? 96 : 58, 124, 20, '我的战报 / 晒成绩 ▸', function () { achTab = 'report'; achScroll = 0; }, false);
   /* v1.4.0-wip2.2 双朝向布局：竖屏单列纵滚（拇指上下）；横屏单行横滚——
      宽屏横向空间天然富余，卡片排成一行从右往左滚，第二行不再被返回键截断 */
   const n = ids.length;
@@ -3750,7 +3756,8 @@ function drawAchPage() {
       ctx.fillRect(tx, y0 + viewH + 3, tw, 4);
     }
   }
-  button(VW / 2 - 70, btnY, 140, 28, '◀ 返回', function () { menuPage = 'main'; }, false);
+  button(VW / 2 - 96, btnY, 92, 28, '我的战报', openReportTab, false);
+  button(VW / 2 + 4, btnY, 92, 28, '◀ 返回', function () { menuPage = 'main'; }, false);
 }
 
 /* ---------- v1.5.0 我的战报 / 晒成绩（成绩展示区 + 渠道面板） ---------- */
@@ -3765,7 +3772,6 @@ function drawReportTab() {
   const d = makeReportData();
   ctx.fillStyle = '#b8b4c8';
   ctx.font = '9px sans-serif';
-  ctx.fillText('免费游戏 · 无广告 · 自愿打赏', VW / 2, portrait ? 76 : 48);
   /* 数据卡：两列 */
   const rows = [
     ['已解锁幕数', d.cleared + ' / 8'],
@@ -3788,7 +3794,7 @@ function drawReportTab() {
     ctx.textAlign = 'center';
   }
   const by = y0 + rows.length * rh + (portrait ? 14 : 10);
-  button(VW / 2 - 90, by, 180, 26, '晒成绩 / 发笔记 ▸', function () { achTab = 'share'; }, true);
+  if (canShareScores()) button(VW / 2 - 90, by, 180, 26, '晒成绩 ▸', openShareTab, true);
   button(VW / 2 - 90, by + 34, 180, 24, '成就列表', function () { achTab = 'ach'; achScroll = 0; }, false);
   button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { menuPage = 'main'; }, false);
   drawMiniToast();
@@ -3797,6 +3803,7 @@ function drawReportTab() {
    - 仅列出当前能力可用的渠道；容器外整块隐藏提示
    - 任何渠道失败都不改变玩法状态、不阻塞返回 */
 function drawShareSheet(inMenu) {
+  if (!canShareScores()) { if (inMenu) { achTab = 'report'; drawReportTab(); } else closeShare(); return; }
   if (!inMenu) { drawBackground(MENU_BG); ctx.fillStyle = 'rgba(8,10,18,0.72)'; ctx.fillRect(0, 0, VW, VH); }
   else { ctx.fillStyle = 'rgba(8,10,18,0.82)'; ctx.fillRect(0, 0, VW, VH); }
   const d = SHARE.data || makeReportData();
@@ -3807,29 +3814,15 @@ function drawShareSheet(inMenu) {
   ctx.fillText('晒成绩', VW / 2, portrait ? 56 : 34);
   ctx.fillStyle = '#e8e4d8';
   ctx.font = '11px sans-serif';
-  ctx.fillText(reportTitle(d), VW / 2, portrait ? 82 : 58);
-  ctx.fillStyle = '#8a86a0';
-  ctx.font = '9px sans-serif';
-  ctx.fillText(reportBody(d), VW / 2, portrait ? 100 : 74);
-  /* 渠道：按能力探测结果动态渲染，未开通的显示为灰字说明而不是消失（让玩家知道是什么） */
-  let y = portrait ? 132 : 100;
-  const bw = 220, bx = VW / 2 - bw / 2, bh = portrait ? 27 : 26, gap = portrait ? 6 : 8;
+  const bw = portrait ? VW - 32 : 330, bx = (VW - bw) / 2;
+  ctx.font = '10px sans-serif';
+  const end = wrapText(reportText(d), VW / 2, portrait ? 88 : 56, bw - 12, portrait ? 16 : 13);
+  let y = end + (portrait ? 16 : 4);
+  const bh = portrait ? 29 : 22, gap = portrait ? 8 : 4;
   if (ch.postNote) { button(bx, y, bw, bh, '发小红书笔记（带战报图）', shareToNote, true); y += bh + gap; }
   if (ch.share) { button(bx, y, bw, bh, '分享给好友（站内面板）', shareToPanel, ch.postNote ? false : true); y += bh + gap; }
   if (ch.saveAlbum) { button(bx, y, bw, bh, '保存战报图到相册', savePosterToAlbum, false); y += bh + gap; }
   button(bx, y, bw, bh, '复制战报文案', copyReportText, false); y += bh + gap + 4;
-  if (!ch.postNote && !ch.share) {
-    ctx.fillStyle = '#8a86a0'; ctx.font = '9px sans-serif';
-    ctx.fillText('当前环境暂不支持站内分享，可先复制文案', VW / 2, y); y += 16;
-  }
-  /* 战报文案预览（可手动复制）：最多两行；竖屏渠道多 1 条时上移压缩，给预览与返回键留空 */
-  const pvH = portrait ? (y > 250 ? 32 : 44) : 44;
-  ctx.fillStyle = 'rgba(12,14,22,0.8)';
-  ctx.fillRect(bx, y, bw, pvH);
-  ctx.strokeStyle = '#4a4658'; ctx.lineWidth = 1;
-  ctx.strokeRect(bx + 0.5, y + 0.5, bw - 1, pvH - 1);
-  ctx.fillStyle = '#b8b4c8'; ctx.font = '9px sans-serif';
-  wrapText(reportText(d), VW / 2, y + 14, bw - 16, 11);
   if (inMenu) button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', function () { achTab = 'report'; }, false);
   else button(VW / 2 - 70, VH - (portrait ? 60 : 30), 140, 24, '◀ 返回', closeShare, false);
   drawMiniToast();
